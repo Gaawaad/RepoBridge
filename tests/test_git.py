@@ -2,9 +2,9 @@ import os
 
 import pytest
 
-from projectsync import git_ops
-from projectsync.git_ops import github_slug, inspect, parse_status, strip_credentials
-from projectsync.models import GitInfo, Project, Status
+from repobridge import git_ops
+from repobridge.git_ops import github_slug, inspect, parse_status, strip_credentials
+from repobridge.models import GitInfo, Project, Status
 
 
 @pytest.mark.parametrize("url, slug", [

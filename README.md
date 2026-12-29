@@ -1,6 +1,6 @@
-# ProjectSync
+# RepoBridge
 
-ProjectSync finds the software projects on your computer and keeps them in one searchable
+RepoBridge finds the software projects on your computer and keeps them in one searchable
 list. It is a Windows-first desktop app that runs locally.
 
 **Version 1.0 is the Project Finder.** It only reads: it changes nothing in your projects and
@@ -26,7 +26,12 @@ run.bat
 The first start downloads Qt, so it needs a connection and takes a minute or two. After that,
 double-click `run.bat`. To update, run `git pull` and start it again.
 
-On Linux or macOS: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/projectsync`
+On Linux or macOS: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/repobridge`
+
+### Build the .exe
+
+`packaging\build.ps1` creates `dist\RepoBridge.exe`, which runs without Python. The *Windows exe*
+workflow builds it, tests it on Windows and attaches the zip to a draft release.
 
 ## Use it
 
@@ -60,8 +65,8 @@ list without touching its files; Settings brings it back.
 
 ## Your data
 
-The inventory, settings and log are in `%LOCALAPPDATA%\ProjectSync`. Delete that folder to start
-fresh. Set `PROJECTSYNC_DATA_DIR` to keep them elsewhere.
+The inventory, settings and log are in `%LOCALAPPDATA%\RepoBridge`. Delete that folder to start
+fresh. Set `REPOBRIDGE_DATA_DIR` to keep them elsewhere.
 
 ## Development
 

@@ -2,6 +2,6 @@
 
 import sys
 
-from projectsync.__main__ import main
+from repobridge.__main__ import main
 
 sys.exit(main())

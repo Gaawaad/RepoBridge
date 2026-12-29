@@ -3,7 +3,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "projectsync"
+name = "repobridge"
 description = "Find, organize and publish the software projects on your computer"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -14,16 +14,16 @@ dynamic = ["version"]
 dev = ["pytest>=8", "pytest-qt>=4.4", "ruff>=0.6"]
 
 [project.gui-scripts]
-projectsync = "projectsync.__main__:main"
+repobridge = "repobridge.__main__:main"
 
 [tool.setuptools.dynamic]
-version = { attr = "projectsync.__version__" }
+version = { attr = "repobridge.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-projectsync = ["ui/assets/*.svg"]
+repobridge = ["ui/assets/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

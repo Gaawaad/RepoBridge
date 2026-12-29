@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt
 
-from projectsync import paths
-from projectsync.database import Database
-from projectsync.models import Status
-from projectsync.ui import main_window, table, theme
-from projectsync.ui.main_window import MainWindow
-from projectsync.ui.widgets import format_size
+from repobridge import paths
+from repobridge.database import Database
+from repobridge.models import Status
+from repobridge.ui import main_window, table, theme
+from repobridge.ui.main_window import MainWindow
+from repobridge.ui.widgets import format_size
 
 
 @pytest.fixture
@@ -69,7 +69,7 @@ def test_full_workflow_and_restart(qtbot, open_window, sample):
     assert found["board"].kind == "KiCad PCB"
     assert "3 projects found" in window.discover.message.text()
     before = window.projects.model.projects
-    if folder := os.environ.get("PROJECTSYNC_SCREENSHOTS"):  # Used by CI to show the real Windows look
+    if folder := os.environ.get("REPOBRIDGE_SCREENSHOTS"):  # Used by CI to show the real Windows look
         window._show_project(found["storefront"].key)
         qtbot.wait(500)
         window.grab().save(os.path.join(folder, f"projects-{sys.platform}.png"))
@@ -86,7 +86,7 @@ def test_inventory_is_readable_from_another_process(qtbot, open_window, sample):
     window = open_window()
     window.discover.add_folder(str(sample))
     scan(qtbot, window)
-    code = ("from projectsync import paths; from projectsync.database import Database\n"
+    code = ("from repobridge import paths; from repobridge.database import Database\n"
             "print(sorted(p.name for p in Database(paths.database_path()).projects()))")
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).parent.parent / "src")}
     result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)

@@ -1,6 +1,8 @@
 """Drive the finished .exe like a user: scan, close, reopen, and look for the saved list.
 
-Usage: python packaging/check_exe.py dist/ProjectSync.exe screenshot.png
+The folder choice is planted in a ProjectSync 1.0.0 inventory, so this also proves the carry-over.
+
+Usage: python packaging/check_exe.py dist/RepoBridge.exe screenshot.png
 """
 
 import os
@@ -13,8 +15,8 @@ from pathlib import Path
 from PIL import ImageGrab
 from pywinauto import Desktop
 
-from projectsync.database import Database
-from projectsync.settings import Settings
+from repobridge.database import Database
+from repobridge.settings import Settings
 
 
 def wait_for(check, what, seconds=60):
@@ -31,7 +33,7 @@ def wait_for(check, what, seconds=60):
 
 def open_app(exe):
     process = subprocess.Popen([exe], cwd=tempfile.gettempdir())
-    window = Desktop(backend="uia").window(title="ProjectSync", control_type="Window")
+    window = Desktop(backend="uia").window(title="RepoBridge", control_type="Window")
     wait_for(lambda: window.exists() and window.is_visible(), "the window")
     return process, window
 
@@ -39,7 +41,7 @@ def open_app(exe):
 def main():
     exe, screenshot = (str(Path(argument).resolve()) for argument in sys.argv[1:3])
     base = Path(tempfile.mkdtemp())
-    os.environ["PROJECTSYNC_DATA_DIR"] = str(base / "data")
+    os.environ["REPOBRIDGE_DATA_DIR"] = str(base / "data")
     (base / "data").mkdir()
     code = base / "Code"
     (code / "shop").mkdir(parents=True)
@@ -47,11 +49,13 @@ def main():
     (code / "api").mkdir()
     (code / "api/pyproject.toml").write_text('[project]\nname = "orders-api"\ndependencies = ["fastapi"]')
     subprocess.run(["git", "init", "-q", str(code / "api")], check=True)
-    database = Database(base / "data/projectsync.db")
-    Settings(database).custom_folders = [str(code)]
-    Settings(database).scan_folders = [str(code)]
+    old = Database(base / "data/projectsync.db")
+    Settings(old).custom_folders = [str(code)]
+    Settings(old).scan_folders = [str(code)]
+    old.close()
 
     process, window = open_app(exe)
+    database = Database(base / "data/repobridge.db")
     window.child_window(title="Scan Projects", control_type="Button", found_index=0).click_input()
     wait_for(lambda: any("Scan finished" in a.message for a in database.activity()), "the scan")
     found = {p.name: p for p in database.projects()}

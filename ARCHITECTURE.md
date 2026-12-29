@@ -1,4 +1,4 @@
-# ProjectSync architecture
+# RepoBridge architecture
 
 ## Stack decision
 
@@ -10,7 +10,7 @@
 | Background work | `QThread` with signals | Async commands with an IPC layer |
 | Installer size | Larger (roughly 50 to 100 MB) | Smaller (roughly 5 to 15 MB) |
 
-**Chosen: option A.** Most of ProjectSync is file system walking, manifest parsing and
+**Chosen: option A.** Most of RepoBridge is file system walking, manifest parsing and
 driving the Git command line. Python does all three with its standard library, so the
 only runtime dependency is Qt. The cost is a larger installer in version 3.0. Installer
 sizes above are typical figures, not measurements of this app.
@@ -18,7 +18,7 @@ sizes above are typical figures, not measurements of this app.
 ## Modules
 
 ```
-src/projectsync/
+src/repobridge/
   models.py             Project record and status rules (no I/O)
   discovery/
     markers.py          Which files identify which project type

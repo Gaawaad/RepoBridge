@@ -1,6 +1,6 @@
 name: Windows exe
 
-# Builds and tests ProjectSync.exe, then attaches it to a draft release.
+# Builds and tests RepoBridge.exe, then attaches it to a draft release.
 # A draft is visible to repository maintainers only, until someone publishes it.
 on:
   workflow_dispatch:
@@ -20,19 +20,27 @@ jobs:
           python-version: "3.13"
       - run: python -m pip install -e . "pyinstaller>=6.11,<7" pywinauto pillow
       - run: ./packaging/build.ps1
-      - run: python packaging/check_exe.py dist/ProjectSync.exe build/screenshot.png
+      - name: Zip it, then test the copy that comes out of the zip
+        run: |
+          Copy-Item packaging/README.txt dist/README.txt
+          Compress-Archive dist/RepoBridge.exe, dist/README.txt dist/RepoBridge-windows.zip
+          Expand-Archive dist/RepoBridge-windows.zip build/unzipped
+          python packaging/check_exe.py build/unzipped/RepoBridge.exe build/screenshot.png
+          if ($LASTEXITCODE) { exit 1 }
       - name: Attach to a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = python -c "import projectsync; print(projectsync.__version__)"
-          $hash = (Get-FileHash dist/ProjectSync.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  ProjectSync.exe" | Set-Content dist/ProjectSync.exe.sha256
-          $notes = "Download ProjectSync.exe and start it. Python is not needed. Windows 10 (1809) or newer, 64-bit."
+          $version = python -c "import repobridge; print(repobridge.__version__)"
+          $zip = "RepoBridge-$version-windows.zip"
+          Rename-Item dist/RepoBridge-windows.zip $zip
+          $hash = (Get-FileHash "dist/$zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Set-Content "dist/$zip.sha256"
+          $notes = "Download the zip, extract it and start RepoBridge.exe. Python is not needed. Windows 10 (1809) or newer, 64-bit."
           $draft = gh release list --json tagName,isDraft --jq ".[] | select(.isDraft and .tagName == `"v$version`") | .tagName"
           if (-not $draft) {
-            gh release create "v$version" --draft --target $env:GITHUB_SHA --title "ProjectSync $version" --notes $notes
+            gh release create "v$version" --draft --target $env:GITHUB_SHA --title "RepoBridge $version" --notes $notes
             if ($LASTEXITCODE) { exit 1 }
           }
-          gh release upload "v$version" dist/ProjectSync.exe dist/ProjectSync.exe.sha256 build/screenshot.png --clobber
+          gh release upload "v$version" "dist/$zip" "dist/$zip.sha256" build/screenshot.png --clobber
           if ($LASTEXITCODE) { exit 1 }

@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 15
     env:
       QT_QPA_PLATFORM: ${{ matrix.platform }}
-      PROJECTSYNC_SCREENSHOTS: ${{ github.workspace }}
+      REPOBRIDGE_SCREENSHOTS: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,7 +39,7 @@ jobs:
           call run.bat || exit /b 1
           ping -n 9 127.0.0.1 >nul
           tasklist /fi "imagename eq pythonw.exe" | find "pythonw.exe" || exit /b 1
-          if not exist "%LOCALAPPDATA%\ProjectSync\projectsync.db" exit /b 1
+          if not exist "%LOCALAPPDATA%\RepoBridge\repobridge.db" exit /b 1
           taskkill /f /im pythonw.exe
       - uses: actions/upload-artifact@v4
         if: always()

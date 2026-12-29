@@ -1,5 +1,5 @@
 @echo off
-rem Starts ProjectSync. The first run creates .venv in this folder and installs Qt.
+rem Starts RepoBridge. The first run creates .venv in this folder and installs Qt.
 setlocal
 cd /d "%~dp0"
 
@@ -11,11 +11,11 @@ for %%C in ("py -3" "python") do (
 )
 if not exist ".venv\Scripts\python.exe" (
     if not defined PYTHON (
-        echo ProjectSync needs Python 3.11 or newer.
+        echo RepoBridge needs Python 3.11 or newer.
         echo Install it from https://www.python.org/downloads/ and run this file again.
         goto :failed
     )
-    echo Preparing ProjectSync. This happens once and takes a minute or two...
+    echo Preparing RepoBridge. This happens once and takes a minute or two...
     %PYTHON% -m venv .venv || goto :failed
 )
 
@@ -27,11 +27,11 @@ if errorlevel 1 (
 )
 
 if "%~1"=="--setup-only" exit /b 0
-start "" ".venv\Scripts\pythonw.exe" -m projectsync
+start "" ".venv\Scripts\pythonw.exe" -m repobridge
 exit /b 0
 
 :failed
 echo.
-echo ProjectSync could not be started. The message above says why.
+echo RepoBridge could not be started. The message above says why.
 if not "%~1"=="--setup-only" pause
 exit /b 1

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from projectsync.discovery import scan
+from repobridge.discovery import scan
 
 
 def only(root):

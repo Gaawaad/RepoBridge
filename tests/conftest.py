@@ -8,15 +8,15 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from projectsync.database import Database  # noqa: E402
-from projectsync.inventory import Inventory  # noqa: E402
+from repobridge.database import Database  # noqa: E402
+from repobridge.inventory import Inventory  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
 def isolated_environment(tmp_path_factory, monkeypatch):
     """Keep the real inventory and the developer's Git settings out of every test."""
     home = tmp_path_factory.mktemp("home")
-    monkeypatch.setenv("PROJECTSYNC_DATA_DIR", str(home / "data"))
+    monkeypatch.setenv("REPOBRIDGE_DATA_DIR", str(home / "data"))
     config = home / "gitconfig"
     config.write_text("[user]\n name = Test\n email = test@example.invalid\n"
                       "[init]\n defaultBranch = main\n[commit]\n gpgsign = false\n")

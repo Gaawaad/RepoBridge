@@ -3,7 +3,7 @@ import sys
 
 import pytest
 
-from projectsync.discovery import ScanOptions, inspect_folder, path_key, scan
+from repobridge.discovery import ScanOptions, inspect_folder, path_key, scan
 
 
 def names(root, *more, **options):

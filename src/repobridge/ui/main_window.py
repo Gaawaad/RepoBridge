@@ -33,7 +33,7 @@ class MainWindow(QMainWindow):
         self.db = database
         self.inventory = Inventory(database)
         self.worker: Worker | None = None
-        self.setWindowTitle("ProjectSync")
+        self.setWindowTitle("RepoBridge")
         self.setMinimumSize(980, 620)
         self.resize(1320, 820)
         geometry = database.get_setting("window_geometry")
@@ -82,7 +82,7 @@ class MainWindow(QMainWindow):
         mark = label()
         mark.setPixmap(theme.icon("app", theme.ACCENT, 24).pixmap(24, 24))
         brand.addWidget(mark)
-        brand.addWidget(label("ProjectSync", "brand"), 1)
+        brand.addWidget(label("RepoBridge", "brand"), 1)
         layout.addLayout(brand)
         layout.addSpacing(14)
         self.scan_button = button("Scan Projects", self.start_scan, primary=True)
@@ -177,7 +177,7 @@ class MainWindow(QMainWindow):
         def failed(error: str) -> None:
             self._finish()
             self.discover.show_result(error)
-            show_error(self, "ProjectSync", error)
+            show_error(self, "RepoBridge", error)
 
         worker.completed.connect(completed)
         worker.failed.connect(failed)

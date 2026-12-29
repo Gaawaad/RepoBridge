@@ -21,19 +21,19 @@ def _log_crash(kind, value, trace) -> None:
 
 def main() -> int:
     app = QApplication(sys.argv)
-    app.setApplicationName("ProjectSync")
+    app.setApplicationName("RepoBridge")
     app.setApplicationVersion(__version__)
     theme.apply(app)
     try:
         folder = paths.data_dir()
         logging.basicConfig(
             level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
-            handlers=[RotatingFileHandler(folder / "projectsync.log", maxBytes=500_000, backupCount=1,
+            handlers=[RotatingFileHandler(folder / "repobridge.log", maxBytes=500_000, backupCount=1,
                                           encoding="utf-8")])
         sys.excepthook = _log_crash
         database = Database(paths.database_path())
     except (DatabaseError, OSError) as error:
-        QMessageBox.critical(None, "ProjectSync cannot start", str(error))
+        QMessageBox.critical(None, "RepoBridge cannot start", str(error))
         return 1
     window = MainWindow(database)
     window.show()

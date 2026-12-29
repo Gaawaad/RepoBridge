@@ -3,9 +3,10 @@ import sqlite3
 
 import pytest
 
-from projectsync.database import Database, DatabaseError
-from projectsync.discovery import path_key
-from projectsync.inventory import Inventory, InventoryError
+from repobridge import paths
+from repobridge.database import Database, DatabaseError
+from repobridge.discovery import path_key
+from repobridge.inventory import Inventory, InventoryError
 
 
 def listed(inventory):
@@ -149,3 +150,37 @@ def test_activity_is_bounded(inventory):
     inventory.db.log_many(("info", str(i)) for i in range(1200))
     entries = inventory.db.activity(5000)
     assert len(entries) == 1000 and entries[0].message == "1199"
+
+
+def test_projectsync_inventory_is_carried_over_once(tree):
+    root = tree({"a/go.mod": "module a"})
+    old_path = paths.data_dir() / "projectsync.db"
+    with Database(old_path) as old:  # Still open while copying, so its log is not merged yet
+        Inventory(old).settings.scan_folders = [str(root)]
+        Inventory(old).scan([str(root)])
+        path = paths.database_path()
+    with Database(path) as db:
+        assert path.name == "repobridge.db" and [p.name for p in db.projects()] == ["a"]
+        assert Inventory(db).settings.scan_folders == [str(root)]
+        db.delete(db.projects()[0].key)
+    with Database(paths.database_path()) as db:
+        assert db.projects() == []  # Not copied again over newer data
+    assert old_path.exists()
+
+
+def test_old_and_new_data_folders(monkeypatch, tmp_path):
+    monkeypatch.delenv("REPOBRIDGE_DATA_DIR")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    old = paths._data_folder("ProjectSync")
+    old.mkdir(parents=True)
+    with Database(old / "projectsync.db") as db:
+        db.set_setting("x", 1)
+    with Database(paths.database_path()) as db:
+        assert db.get_setting("x") == 1 and "repobridge" in db.path.lower()
+
+
+def test_damaged_projectsync_inventory_does_not_block_the_start():
+    (paths.data_dir() / "projectsync.db").write_bytes(b"not a database" * 100)
+    with Database(paths.database_path()) as db:
+        assert db.projects() == []

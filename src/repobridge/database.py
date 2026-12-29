@@ -96,7 +96,7 @@ class Database:
         with self.transaction():
             version = self._version()  # Another instance may have migrated meanwhile
             if version > len(MIGRATIONS):
-                raise DatabaseError("This inventory was created by a newer version of ProjectSync.")
+                raise DatabaseError("This inventory was created by a newer version of RepoBridge.")
             for script in MIGRATIONS[version:]:
                 for statement in script.split(";"):
                     if statement.strip():
