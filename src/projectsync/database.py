@@ -1,0 +1,189 @@
+"""SQLite storage. One Database object per thread."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from collections.abc import Iterable
+from contextlib import contextmanager
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from .models import Activity, GitInfo, Project
+
+ACTIVITY_LIMIT = 1000
+
+# Append new migrations; never edit one that has shipped.
+MIGRATIONS = (
+    """
+    CREATE TABLE projects (
+        key           TEXT PRIMARY KEY,
+        path          TEXT NOT NULL,
+        name          TEXT NOT NULL,
+        kind          TEXT NOT NULL,
+        language      TEXT NOT NULL DEFAULT '',
+        framework     TEXT NOT NULL DEFAULT '',
+        markers       TEXT NOT NULL DEFAULT '[]',
+        technologies  TEXT NOT NULL DEFAULT '[]',
+        last_modified REAL,
+        size_bytes    INTEGER NOT NULL DEFAULT 0,
+        file_count    INTEGER NOT NULL DEFAULT 0,
+        parent_key    TEXT NOT NULL DEFAULT '',
+        git           TEXT NOT NULL DEFAULT '{}',
+        source        TEXT NOT NULL DEFAULT 'scan',
+        missing       INTEGER NOT NULL DEFAULT 0,
+        ignored       INTEGER NOT NULL DEFAULT 0,
+        first_seen    REAL NOT NULL,
+        last_scanned  REAL NOT NULL
+    );
+    CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE activity (
+        id        INTEGER PRIMARY KEY,
+        timestamp REAL NOT NULL,
+        level     TEXT NOT NULL,
+        message   TEXT NOT NULL
+    );
+    """,
+)
+
+
+class DatabaseError(Exception):
+    """The inventory cannot be used. The message is suitable for display."""
+
+
+class Database:
+    def __init__(self, path: str | Path):
+        self.path = str(path)
+        self._db = None
+        try:
+            self._db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
+            self._db.row_factory = sqlite3.Row
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._migrate()
+        except sqlite3.Error as error:
+            self.close()
+            raise DatabaseError(f"The inventory at {self.path} cannot be opened: {error}") from error
+        except DatabaseError:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        if self._db is not None:
+            self._db.close()
+            self._db = None
+
+    def __enter__(self) -> Database:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    @contextmanager
+    def transaction(self):
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            raise
+        self._db.execute("COMMIT")
+
+    def _migrate(self) -> None:
+        if self._version() == len(MIGRATIONS):
+            return
+        with self.transaction():
+            version = self._version()  # Another instance may have migrated meanwhile
+            if version > len(MIGRATIONS):
+                raise DatabaseError("This inventory was created by a newer version of ProjectSync.")
+            for script in MIGRATIONS[version:]:
+                for statement in script.split(";"):
+                    if statement.strip():
+                        self._db.execute(statement)
+            self._db.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
+
+    def _version(self) -> int:
+        return self._db.execute("PRAGMA user_version").fetchone()[0]
+
+    # --- Projects -------------------------------------------------------------------------
+
+    def projects(self, ignored: bool = False) -> list[Project]:
+        rows = self._db.execute(
+            "SELECT * FROM projects WHERE ignored = ? ORDER BY name COLLATE NOCASE", (int(ignored),))
+        return [self._project(row) for row in rows]
+
+    def project(self, key: str) -> Project | None:
+        row = self._db.execute("SELECT * FROM projects WHERE key = ?", (key,)).fetchone()
+        return self._project(row) if row else None
+
+    @staticmethod
+    def _project(row: sqlite3.Row) -> Project:
+        values = dict(row)
+        values["markers"] = json.loads(values["markers"])
+        values["technologies"] = json.loads(values["technologies"])
+        values["git"] = GitInfo(**json.loads(values["git"]))
+        values["missing"], values["ignored"] = bool(values["missing"]), bool(values["ignored"])
+        return Project(**values)
+
+    def upsert(self, project: Project) -> bool:
+        """Save facts about a project; return True if it is new.
+
+        First-seen date, manual registration and the hidden flag survive later scans.
+        """
+        known = self._db.execute("SELECT 1 FROM projects WHERE key = ?", (project.key,)).fetchone()
+        self._db.execute(
+            """
+            INSERT INTO projects (key, path, name, kind, language, framework, markers,
+                technologies, last_modified, size_bytes, file_count, parent_key, git, source,
+                missing, ignored, first_seen, last_scanned)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                path = excluded.path, name = excluded.name, kind = excluded.kind,
+                language = excluded.language, framework = excluded.framework,
+                markers = excluded.markers, technologies = excluded.technologies,
+                last_modified = excluded.last_modified, size_bytes = excluded.size_bytes,
+                file_count = excluded.file_count, parent_key = excluded.parent_key,
+                git = excluded.git, missing = 0, last_scanned = excluded.last_scanned,
+                source = CASE WHEN excluded.source = 'manual' THEN 'manual' ELSE source END
+            """,
+            (project.key, project.path, project.name, project.kind, project.language,
+             project.framework, json.dumps(project.markers), json.dumps(project.technologies),
+             project.last_modified, project.size_bytes, project.file_count, project.parent_key,
+             json.dumps(asdict(project.git)), project.source, time.time(), project.last_scanned))
+        return known is None
+
+    def set_missing(self, key: str, missing: bool = True) -> None:
+        self._db.execute("UPDATE projects SET missing = ? WHERE key = ?", (int(missing), key))
+
+    def set_ignored(self, key: str, ignored: bool) -> None:
+        self._db.execute("UPDATE projects SET ignored = ? WHERE key = ?", (int(ignored), key))
+
+    def delete(self, key: str) -> None:
+        self._db.execute("DELETE FROM projects WHERE key = ?", (key,))
+
+    # --- Settings and activity ------------------------------------------------------------
+
+    def get_setting(self, name: str, default: Any = None) -> Any:
+        row = self._db.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
+        return json.loads(row["value"]) if row else default
+
+    def set_setting(self, name: str, value: Any) -> None:
+        self._db.execute("INSERT INTO settings VALUES (?, ?) "
+                         "ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                         (name, json.dumps(value)))
+
+    def log(self, message: str, level: str = "info") -> None:
+        self.log_many([(level, message)])
+
+    def log_many(self, entries: Iterable[tuple[str, str]]) -> None:
+        now = time.time()
+        self._db.executemany("INSERT INTO activity (timestamp, level, message) VALUES (?, ?, ?)",
+                             [(now, level, message) for level, message in entries])
+        self._db.execute("DELETE FROM activity WHERE id <= (SELECT MAX(id) FROM activity) - ?",
+                         (ACTIVITY_LIMIT,))
+
+    def activity(self, limit: int = 200) -> list[Activity]:
+        rows = self._db.execute(
+            "SELECT timestamp, level, message FROM activity ORDER BY id DESC LIMIT ?", (limit,))
+        return [Activity(*row) for row in rows]

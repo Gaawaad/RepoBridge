@@ -1,0 +1,48 @@
+"""Typed access to the settings kept in the database."""
+
+from __future__ import annotations
+
+from .database import Database
+from .discovery.scanner import DEFAULT_EXCLUDES, ScanOptions
+
+
+class Settings:
+    def __init__(self, database: Database):
+        self._db = database
+
+    @property
+    def scan_folders(self) -> list[str]:
+        return self._db.get_setting("scan_folders", [])
+
+    @scan_folders.setter
+    def scan_folders(self, folders: list[str]) -> None:
+        self._db.set_setting("scan_folders", list(dict.fromkeys(folders)))
+
+    @property
+    def custom_folders(self) -> list[str]:
+        """Folders the user added to the list, whether or not they are ticked."""
+        return self._db.get_setting("custom_folders", [])
+
+    @custom_folders.setter
+    def custom_folders(self, folders: list[str]) -> None:
+        self._db.set_setting("custom_folders", list(dict.fromkeys(folders)))
+
+    @property
+    def excludes(self) -> list[str]:
+        return self._db.get_setting("excludes", list(DEFAULT_EXCLUDES))
+
+    @excludes.setter
+    def excludes(self, names: list[str]) -> None:
+        cleaned = [n.strip() for n in names if n.strip()]
+        self._db.set_setting("excludes", list(dict.fromkeys(cleaned)))
+
+    @property
+    def list_components(self) -> bool:
+        return self._db.get_setting("list_components", False)
+
+    @list_components.setter
+    def list_components(self, value: bool) -> None:
+        self._db.set_setting("list_components", bool(value))
+
+    def scan_options(self) -> ScanOptions:
+        return ScanOptions(tuple(self.excludes), self.list_components)
