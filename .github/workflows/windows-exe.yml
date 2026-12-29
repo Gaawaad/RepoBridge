@@ -1,0 +1,38 @@
+name: Windows exe
+
+# Builds and tests ProjectSync.exe, then attaches it to a draft release.
+# A draft is visible to repository maintainers only, until someone publishes it.
+on:
+  workflow_dispatch:
+  push:
+    paths: ["packaging/**", ".github/workflows/windows-exe.yml"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -e . "pyinstaller>=6.11,<7" pywinauto pillow
+      - run: ./packaging/build.ps1
+      - run: python packaging/check_exe.py dist/ProjectSync.exe build/screenshot.png
+      - name: Attach to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = python -c "import projectsync; print(projectsync.__version__)"
+          $hash = (Get-FileHash dist/ProjectSync.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  ProjectSync.exe" | Set-Content dist/ProjectSync.exe.sha256
+          $notes = "Download ProjectSync.exe and start it. Python is not needed. Windows 10 (1809) or newer, 64-bit."
+          $draft = gh release list --json tagName,isDraft --jq ".[] | select(.isDraft and .tagName == `"v$version`") | .tagName"
+          if (-not $draft) {
+            gh release create "v$version" --draft --target $env:GITHUB_SHA --title "ProjectSync $version" --notes $notes
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          gh release upload "v$version" dist/ProjectSync.exe dist/ProjectSync.exe.sha256 build/screenshot.png --clobber
+          if ($LASTEXITCODE) { exit 1 }
