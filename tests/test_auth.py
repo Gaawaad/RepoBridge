@@ -84,6 +84,8 @@ def test_rejected_and_malformed_tokens(store, client):
 
 
 def test_without_credential_manager(client, tmp_path, monkeypatch):
+    # Windows test machines have the real one, which would open a sign-in window here.
+    monkeypatch.setattr(auth, "_helper_config", tuple)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     with pytest.raises(AppError, match="Git Credential Manager"):
         auth.connect(interactive=True, client=client)
