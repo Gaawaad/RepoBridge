@@ -32,7 +32,9 @@ def wait_for(check, what, seconds=60):
 
 
 def open_app(exe):
-    process = subprocess.Popen([exe], cwd=tempfile.gettempdir())
+    # Without Git on PATH, like an app that was opened before Git was installed.
+    environment = {**os.environ, "PATH": r"C:\Windows\System32;C:\Windows"}
+    process = subprocess.Popen([exe], cwd=tempfile.gettempdir(), env=environment)
     window = Desktop(backend="uia").window(title="RepoBridge", control_type="Window")
     wait_for(lambda: window.exists() and window.is_visible(), "the window")
     return process, window

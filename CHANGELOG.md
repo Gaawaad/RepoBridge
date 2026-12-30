@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+- Fixed: "Git is not installed" stayed until RepoBridge was restarted when Git was installed while
+  it was open. Git is now also found when it is missing from PATH.
+- Sign-in uses Git Credential Manager even if Git's setup left it switched off.
+- A git.exe in the folder RepoBridge is started from is never run.
+
 ## 1.1.0 - GitHub publishing
 
 - Connect to GitHub in the browser through Git Credential Manager, or with a token.

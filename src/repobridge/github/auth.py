@@ -31,13 +31,31 @@ class Account:
         return f"{self.user_id}+{self.login}@users.noreply.github.com"
 
 
+def _helpers() -> list[str]:
+    try:
+        return git_ops.run(tempfile.gettempdir(), "config", "--get-all", "credential.helper").split("\n")
+    except git_ops.GitError:
+        return []
+
+
+def _helper_config() -> tuple[str, ...]:
+    """Git's setup can leave Git Credential Manager installed but switched off. Use it here anyway."""
+    if any(helper.strip() for helper in _helpers()):
+        return ()
+    try:
+        git_ops.run(tempfile.gettempdir(), "credential-manager", "--version")
+    except git_ops.GitError:
+        return ()
+    return ("credential.helper=manager",)
+
+
 def _credential(action: str, values: dict[str, str], interactive: bool = False,
                 cancelled: Callable[[], bool] = lambda: False) -> dict[str, str]:
     lines = {"protocol": "https", "host": "github.com", **values}
     text = "".join(f"{key}={value}\n" for key, value in lines.items()) + "\n"
     output = git_ops.run(
         tempfile.gettempdir(), "credential", action, stdin=text.encode(), cancelled=cancelled,
-        timeout=SIGN_IN_SECONDS if interactive else 30,
+        config=_helper_config(), timeout=SIGN_IN_SECONDS if interactive else 30,
         env={"GCM_INTERACTIVE": "auto" if interactive else "never", "GIT_TERMINAL_PROMPT": "0",
              "GIT_ASKPASS": "", "SSH_ASKPASS": ""})
     return dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
@@ -51,6 +69,9 @@ def _verify(token: str, stored: bool, client: Callable[[str], GitHubClient]) -> 
 def connect(interactive: bool, login: str = "", cancelled: Callable[[], bool] = lambda: False,
             client: Callable[[str], GitHubClient] = GitHubClient) -> Account:
     """Use the credential Git already has, or let the user sign in when ``interactive``."""
+    if not git_ops.git_executable():
+        raise AppError("Git was not found on this computer. Install Git for Windows from "
+                       "https://git-scm.com/download/win, then try again. You can leave RepoBridge open.")
     try:
         found = _credential("fill", {"username": login} if login else {}, interactive, cancelled)
     except git_ops.GitError as error:
@@ -88,8 +109,7 @@ def use_token(token: str, client: Callable[[str], GitHubClient] = GitHubClient) 
 
 def _store(login: str, token: str) -> bool:
     try:
-        helpers = git_ops.run(tempfile.gettempdir(), "config", "--get-all", "credential.helper")
-        if any(helper.split()[:1] == ["store"] for helper in helpers.splitlines()):
+        if any(helper.split()[:1] == ["store"] for helper in _helpers()):
             return False  # That helper writes plain text files
         _credential("approve", {"username": login, "password": token})
         return _credential("fill", {"username": login}).get("password") == token

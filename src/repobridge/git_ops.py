@@ -15,7 +15,6 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
-from functools import lru_cache
 from urllib.parse import urlsplit, urlunsplit
 
 from .errors import AppError, Cancelled
@@ -35,9 +34,55 @@ class GitError(AppError):
         self.output = output  # Everything Git printed as an error
 
 
-@lru_cache(maxsize=1)
+_found_git: str | None = None
+
+
 def git_executable() -> str | None:
-    return shutil.which("git")
+    """Path of Git. Only success is remembered, so Git installed while the app is open is noticed."""
+    global _found_git
+    if _found_git is None or not os.path.isfile(_found_git):
+        _found_git = _find_on_windows() if os.name == "nt" else shutil.which("git")
+    return _found_git
+
+
+def _find_on_windows() -> str | None:
+    """Look beyond this program's own PATH, which is a copy from when it was started.
+
+    Relative PATH entries are skipped, and so is the current folder, which ``shutil.which`` would
+    try first: a git.exe lying in a download folder must not be run.
+    """
+    folders = os.environ.get("PATH", "").split(os.pathsep)
+    for value in _registry_values():
+        folders += os.path.expandvars(value).split(os.pathsep)
+    for variable in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
+        if base := os.environ.get(variable):
+            folders.append(os.path.join(base, "Git", "cmd"))
+    if base := os.environ.get("LOCALAPPDATA"):
+        folders.append(os.path.join(base, "Programs", "Git", "cmd"))
+    for folder in folders:
+        candidate = os.path.join(folder.strip().strip('"'), "git.exe")
+        if os.path.isabs(candidate) and os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def _registry_values() -> list[str]:
+    """The current PATH settings, and the folder that Git for Windows records when installed."""
+    import winreg
+
+    values = []
+    for hive, key, name, suffix in (
+        (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "Path", ""),
+        (winreg.HKEY_CURRENT_USER, "Environment", "Path", ""),
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\GitForWindows", "InstallPath", r"\cmd"),
+        (winreg.HKEY_CURRENT_USER, r"SOFTWARE\GitForWindows", "InstallPath", r"\cmd"),
+    ):
+        try:
+            with winreg.OpenKey(hive, key) as handle:
+                values.append(str(winreg.QueryValueEx(handle, name)[0]) + suffix)
+        except OSError:
+            continue
+    return values
 
 
 def _stop(process: subprocess.Popen) -> None:
@@ -59,7 +104,7 @@ def run_bytes(path: str, *args: str, config: tuple[str, ...] = (), env: dict[str
     """Run Git and return its output. Network access is off unless ``env`` allows a protocol."""
     executable = git_executable()
     if not executable:
-        raise GitError("Git is not installed or not on PATH")
+        raise GitError("Git was not found on this computer")
     command = [executable, "--no-optional-locks", "-C", path,
                "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}"]
     for item in config:

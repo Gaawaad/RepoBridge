@@ -1,4 +1,5 @@
 import os
+import sys
 
 import pytest
 
@@ -119,9 +120,41 @@ def test_missing_git_is_an_explained_failure(tree, monkeypatch):
     root = tree({".git/HEAD": "ref: refs/heads/main"})
     monkeypatch.setattr(git_ops, "git_executable", lambda: None)
     info = inspect(str(root))
-    assert info.is_repo and "not installed" in info.error
+    assert info.is_repo and "not found" in info.error
 
 
 def test_damaged_repository_is_an_explained_failure(tree):
     info = inspect(str(tree({".git/HEAD": "garbage"})))
     assert info.is_repo and info.error
+
+
+def test_git_installed_later_is_noticed(monkeypatch):
+    real = git_ops.git_executable()
+    monkeypatch.setattr(git_ops, "_found_git", None)
+    monkeypatch.setattr(git_ops, "_find_on_windows", lambda: None)
+    monkeypatch.setattr(git_ops.shutil, "which", lambda _name: None)
+    assert git_ops.git_executable() is None
+    monkeypatch.setattr(git_ops, "_find_on_windows", lambda: real)
+    monkeypatch.setattr(git_ops.shutil, "which", lambda _name: real)
+    assert git_ops.git_executable() == real
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows installation only")
+def test_git_is_found_with_an_outdated_path(monkeypatch, tmp_path):
+    """The state of an app that was opened before Git was installed."""
+    monkeypatch.setattr(git_ops, "_found_git", None)
+    monkeypatch.setenv("PATH", r"C:\Windows\System32")
+    (tmp_path / "git.exe").write_bytes(b"planted")
+    monkeypatch.chdir(tmp_path)
+    found = git_ops.git_executable()
+    assert found and not found.startswith(str(tmp_path))
+    assert git_ops.run(str(tmp_path), "--version").startswith("git version")
+    assert git_ops.run(str(tmp_path), "credential-manager", "--version")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows installation only")
+def test_standard_folder_is_enough(monkeypatch):
+    monkeypatch.setattr(git_ops, "_found_git", None)
+    monkeypatch.setattr(git_ops, "_registry_values", list)
+    monkeypatch.setenv("PATH", "")
+    assert git_ops.git_executable()

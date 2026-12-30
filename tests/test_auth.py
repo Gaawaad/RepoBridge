@@ -98,3 +98,17 @@ def test_plain_text_store_is_not_used(client, tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     assert auth.use_token(TOKEN, client).stored is False
     assert not target.exists()
+
+
+def test_credential_manager_is_used_even_if_switched_off(monkeypatch):
+    monkeypatch.setattr(auth, "_helpers", list)
+    monkeypatch.setattr(auth.git_ops, "run", lambda *_args, **_options: "2.6.1")
+    assert auth._helper_config() == ("credential.helper=manager",)
+    monkeypatch.setattr(auth, "_helpers", lambda: ["manager", ""])
+    assert auth._helper_config() == ()
+
+
+def test_missing_git_is_named_as_the_reason(monkeypatch):
+    monkeypatch.setattr(auth.git_ops, "git_executable", lambda: None)
+    with pytest.raises(AppError, match="Install Git for Windows"):
+        auth.connect(interactive=True)
