@@ -11,7 +11,7 @@ dependencies = ["PySide6-Essentials>=6.8,<7"]
 dynamic = ["version"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-qt>=4.4", "ruff>=0.6"]
+dev = ["pytest>=8", "pytest-qt>=4.4", "pytest-xdist>=3.6", "ruff>=0.6"]
 
 [project.gui-scripts]
 repobridge = "repobridge.__main__:main"

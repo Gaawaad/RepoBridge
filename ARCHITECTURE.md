@@ -24,7 +24,11 @@ src/repobridge/
     markers.py          Which files identify which project type
     manifests.py        Reads names and frameworks from manifests
     scanner.py          Walks folders, handles nesting, exclusions, duplicates
-  git_ops.py            Read-only Git inspection through the git command
+  git_ops.py            Runs the git command safely; read-only inspection
+  github/               Sign-in through Git's credential system, and the REST client
+  safety.py             Finds secrets, keys and oversized files
+  templates.py          Suggested .gitignore and README.md
+  publishing.py         Prepares, checks and performs a publication
   database.py           SQLite schema, migrations, queries
   settings.py           Typed settings stored in the database
   inventory.py          Joins discovery + Git + database; used by the UI
@@ -33,12 +37,12 @@ src/repobridge/
 tests/
 ```
 
-Dependencies point one way: `ui -> inventory -> discovery, git_ops, database -> models`.
+Dependencies point one way: `ui -> inventory -> publishing -> github, git_ops, safety -> models`,
+with `inventory` also using `discovery` and `database`.
 Nothing below `ui` imports Qt, so all logic is testable without a display.
 
-Modules for later versions are not stubbed out in 1.0. They will be added as `github/`
-(1.1), `sync/` and `scheduling/` (1.2) and `ai/` (2.0), beside `git_ops.py`, and called
-through service classes in the same way as `inventory.py`.
+Modules for later versions are not stubbed out. They will be added as `sync/` and
+`scheduling/` (1.2) and `ai/` (2.0).
 
 ## Scan flow
 
@@ -50,6 +54,24 @@ through service classes in the same way as `inventory.py`.
    what you see is what was saved.
 
 Cancelling keeps the projects found so far and never removes existing entries.
+
+## Publishing flow
+
+1. `prepare` lists files with Git's own ignore logic. For a project without Git it uses a
+   throwaway repository outside the project, so looking changes nothing.
+2. The user chooses the destination and files, and approves the review page. The result is an
+   `Approval`: exactly these paths, this repository, this visibility.
+3. `publish` checks that nothing changed since the review, then writes the approved .gitignore and
+   README, sets up Git if needed, and commits only the approved paths.
+4. Before the first network write, every file version reachable from the commit is checked for
+   secrets again. This looks at what Git will send, not at the files on disk.
+5. The repository is created or verified, its visibility is compared with the approval, and the
+   branch is pushed. There is no force option anywhere in the code.
+
+The token reaches Git through an environment variable that applies to one host. It is not on a
+command line, in the repository's settings, in the log or in the database. The remote address
+is stored without credentials. A repository whose own settings could redirect the upload or run
+programs is refused.
 
 ## Rules worth knowing
 

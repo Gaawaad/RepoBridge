@@ -38,6 +38,18 @@ def open_app(exe):
     return process, window
 
 
+def check_connection(window):
+    """A made-up token must be refused by the real GitHub: proof that the .exe can reach it securely."""
+    window.child_window(title_re=r"\s*GitHub", control_type="CheckBox", found_index=0).click_input()
+    window.child_window(title="Use a token…", control_type="Button").click_input()
+    dialog = window.child_window(title="Connect with a token", control_type="Window")
+    wait_for(lambda: dialog.exists(), "the token window")
+    dialog.child_window(title="Token", control_type="Edit").type_keys("not-a-real-token")
+    dialog.child_window(title="Connect", control_type="Button").click_input()
+    wait_for(lambda: window.child_window(title="GitHub did not accept this token.").exists(),
+             "GitHub's answer")
+
+
 def main():
     exe, screenshot = (str(Path(argument).resolve()) for argument in sys.argv[1:3])
     base = Path(tempfile.mkdtemp())
@@ -75,10 +87,11 @@ def main():
     window.child_window(title="orders-api", found_index=0).click_input()
     time.sleep(1)
     ImageGrab.grab().save(screenshot)
+    check_connection(window)
     window.close()
     process.wait(30)
     database.close()
-    print("The .exe scanned, saved, restarted and restored its list")
+    print("The .exe scanned, saved, restarted, restored its list and reached GitHub")
 
 
 if __name__ == "__main__":

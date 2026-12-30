@@ -18,13 +18,16 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..database import Database
+from ..github import Account, auth
 from ..inventory import Inventory, ScanSummary
 from . import theme
+from .github_page import GitHubPage
 from .pages import ActivityPage, DashboardPage, DiscoverPage, ProjectsPage, SettingsPage
+from .publish import PublishDialog
 from .widgets import button, label, show_error
 from .workers import ActionWorker, ScanWorker, Worker
 
-DASHBOARD, DISCOVER, PROJECTS, ACTIVITY, SETTINGS = range(5)
+DASHBOARD, DISCOVER, PROJECTS, GITHUB, ACTIVITY, SETTINGS = range(6)
 
 
 class MainWindow(QMainWindow):
@@ -33,6 +36,8 @@ class MainWindow(QMainWindow):
         self.db = database
         self.inventory = Inventory(database)
         self.worker: Worker | None = None
+        self.account: Account | None = None  # Kept in memory only
+        self.dialog: PublishDialog | None = None
         self.setWindowTitle("RepoBridge")
         self.setMinimumSize(980, 620)
         self.resize(1320, 820)
@@ -44,10 +49,11 @@ class MainWindow(QMainWindow):
         self.dashboard = DashboardPage()
         self.discover = DiscoverPage(settings)
         self.projects = ProjectsPage()
+        self.github = GitHubPage()
         self.activity = ActivityPage()
         self.settings = SettingsPage(settings, os.path.dirname(os.path.abspath(database.path)))
         self.pages = QStackedWidget()
-        for page in (self.dashboard, self.discover, self.projects, self.activity, self.settings):
+        for page in (self.dashboard, self.discover, self.projects, self.github, self.activity, self.settings):
             self.pages.addWidget(page)
 
         central = QWidget()
@@ -67,7 +73,14 @@ class MainWindow(QMainWindow):
         self.discover.register_requested.connect(self.register)
         self.projects.details.refresh_requested.connect(self.refresh)
         self.projects.details.hide_requested.connect(self._hide_project)
+        self.projects.details.publish_requested.connect(self.publish)
+        self.projects.details.last_publication = lambda key: next(iter(self.db.publications(key, 1)), None)
+        self.github.sign_in_requested.connect(self.sign_in)
+        self.github.token_submitted.connect(self.use_token)
+        self.github.disconnect_requested.connect(self.disconnect_account)
+        self.github.cancel_requested.connect(self.cancel)
         self.settings.restore_requested.connect(self._unhide_project)
+        self.github.show_account(settings.github_login)
         self.reload()
         self.go_to(DASHBOARD)
 
@@ -91,6 +104,7 @@ class MainWindow(QMainWindow):
         self.nav = QButtonGroup(self)
         for index, (text, symbol) in enumerate((
                 ("Dashboard", "dashboard"), ("Discover Projects", "discover"), ("All Projects", "projects"),
+                ("GitHub", "github"),
                 ("Activity", "activity"), ("Settings", "settings"))):
             item = QPushButton(theme.icon(symbol), "  " + text)
             item.setObjectName("nav")
@@ -123,6 +137,7 @@ class MainWindow(QMainWindow):
         self.dashboard.update_data(projects, activity)
         self.projects.update_data(projects)
         self.activity.update_data(activity)
+        self.github.update_data(self.db.publications())
         self.settings.update_data(self.db.projects(ignored=True))
 
     # --- Actions --------------------------------------------------------------------------
@@ -150,6 +165,78 @@ class MainWindow(QMainWindow):
                     lambda project: self.discover.show_result(f"Refreshed {project.name}"),
                     "Refreshing the project…")
 
+    # --- GitHub ---------------------------------------------------------------------------
+
+    def _connected(self, account: Account) -> None:
+        self.account = account
+        self.inventory.settings.github_login = account.login
+        self.github.show_account(account.login, "" if account.stored else
+                                 "Git has no safe place to keep this token, so it is forgotten when RepoBridge "
+                                 "closes.")
+
+    def _not_connected(self, error: str) -> None:
+        self.account = None
+        self.github.show_account(self.inventory.settings.github_login, error)
+        self.go_to(GITHUB)
+
+    def sign_in(self) -> None:
+        self._start(ActionWorker(self.db.path, lambda _inv, cancelled: auth.connect(True, "", cancelled), self),
+                    self._connected, "Finish signing in, in the window or browser page that opened.",
+                    self._not_connected)
+
+    def use_token(self, token: str) -> None:
+        self._start(ActionWorker(self.db.path, lambda _inv, _cancelled: auth.use_token(token), self),
+                    self._connected, "Checking the token with GitHub…", self._not_connected)
+
+    def disconnect_account(self, sign_out_git: bool) -> None:
+        account, login = self.account, self.inventory.settings.github_login
+
+        def action(_inventory, _cancelled) -> None:
+            current = account
+            if sign_out_git and current is None:
+                current = auth.connect(False, login)
+            auth.disconnect(current, sign_out_git)
+
+        def done(_result) -> None:
+            self.account = None
+            self.inventory.settings.github_login = ""
+            self.github.show_account("")
+
+        self._start(ActionWorker(self.db.path, action, self), done, "Disconnecting…", self._not_connected)
+
+    def publish(self, key: str) -> None:
+        login = self.inventory.settings.github_login
+        if self.account:
+            self._open_publish(key)
+        elif not login:
+            self.github.show_account("", "Connect to GitHub first, then publish your project.")
+            self.go_to(GITHUB)
+        else:
+            def connected(account: Account) -> None:
+                self._connected(account)
+                self._open_publish(key)
+
+            def failed(error: str) -> None:
+                self.inventory.settings.github_login = ""
+                self._not_connected(error)
+
+            self._start(ActionWorker(self.db.path, lambda _inv, cancelled: auth.connect(False, login, cancelled),
+                                     self), connected, "Checking your GitHub sign-in…", failed)
+
+    def _open_publish(self, key: str) -> None:
+        project = self.db.project(key)
+        if project is None or self.dialog:
+            return
+        self.dialog = PublishDialog(project, self.db.path, self.account, self)
+
+        def finished(_code: int) -> None:
+            self.dialog.deleteLater()
+            self.dialog = None
+            self.reload()
+
+        self.dialog.finished.connect(finished)
+        self.dialog.open()
+
     def cancel(self) -> None:
         if self.worker:
             self.worker.cancel()
@@ -164,7 +251,7 @@ class MainWindow(QMainWindow):
 
     # --- Background work ------------------------------------------------------------------
 
-    def _start(self, worker: Worker, on_done, message: str) -> None:
+    def _start(self, worker: Worker, on_done, message: str, on_failed=None) -> None:
         if self.worker:
             return
         self.worker = worker
@@ -176,6 +263,9 @@ class MainWindow(QMainWindow):
 
         def failed(error: str) -> None:
             self._finish()
+            if on_failed:
+                on_failed(error)
+                return
             self.discover.show_result(error)
             show_error(self, "RepoBridge", error)
 
@@ -193,6 +283,7 @@ class MainWindow(QMainWindow):
         self.scan_button.setEnabled(not busy)
         self.discover.set_busy(busy, message)
         self.projects.details.set_busy(busy)
+        self.github.set_busy(busy, message)
 
     def _on_scanned(self, summary: ScanSummary) -> None:
         self.discover.show_result(summary.describe(), summary)

@@ -75,3 +75,19 @@ class Activity:
     timestamp: float
     level: str  # "info", "warning" or "error"
     message: str
+
+
+@dataclass
+class Publication:
+    """One attempt to publish a project."""
+
+    project_key: str
+    project: str
+    repository: str
+    private: bool
+    succeeded: bool
+    branch: str = ""
+    commit_sha: str = ""
+    files: int = 0
+    message: str = ""
+    timestamp: float = 0.0

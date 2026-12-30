@@ -28,6 +28,15 @@ class Settings:
         self._db.set_setting("custom_folders", list(dict.fromkeys(folders)))
 
     @property
+    def github_login(self) -> str:
+        """Name of the connected account. The credential itself stays with Git."""
+        return self._db.get_setting("github_login", "")
+
+    @github_login.setter
+    def github_login(self, login: str) -> None:
+        self._db.set_setting("github_login", login)
+
+    @property
     def excludes(self) -> list[str]:
         return self._db.get_setting("excludes", list(DEFAULT_EXCLUDES))
 

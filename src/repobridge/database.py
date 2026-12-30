@@ -11,7 +11,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from .models import Activity, GitInfo, Project
+from .errors import AppError
+from .models import Activity, GitInfo, Project, Publication
 
 ACTIVITY_LIMIT = 1000
 
@@ -46,10 +47,26 @@ MIGRATIONS = (
         message   TEXT NOT NULL
     );
     """,
+    """
+    CREATE TABLE publications (
+        id          INTEGER PRIMARY KEY,
+        project_key TEXT NOT NULL,
+        project     TEXT NOT NULL,
+        timestamp   REAL NOT NULL,
+        repository  TEXT NOT NULL,
+        private     INTEGER NOT NULL,
+        branch      TEXT NOT NULL DEFAULT '',
+        commit_sha  TEXT NOT NULL DEFAULT '',
+        files       INTEGER NOT NULL DEFAULT 0,
+        succeeded   INTEGER NOT NULL,
+        message     TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX publications_by_project ON publications (project_key, id);
+    """,
 )
 
 
-class DatabaseError(Exception):
+class DatabaseError(AppError):
     """The inventory cannot be used. The message is suitable for display."""
 
 
@@ -153,6 +170,9 @@ class Database:
              json.dumps(asdict(project.git)), project.source, time.time(), project.last_scanned))
         return known is None
 
+    def set_git(self, key: str, git: GitInfo) -> None:
+        self._db.execute("UPDATE projects SET git = ? WHERE key = ?", (json.dumps(asdict(git)), key))
+
     def set_missing(self, key: str, missing: bool = True) -> None:
         self._db.execute("UPDATE projects SET missing = ? WHERE key = ?", (int(missing), key))
 
@@ -161,6 +181,25 @@ class Database:
 
     def delete(self, key: str) -> None:
         self._db.execute("DELETE FROM projects WHERE key = ?", (key,))
+
+    # --- Publications ---------------------------------------------------------------------
+
+    def add_publication(self, entry: Publication) -> None:
+        self._db.execute(
+            "INSERT INTO publications (project_key, project, timestamp, repository, private, branch, "
+            "commit_sha, files, succeeded, message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (entry.project_key, entry.project, entry.timestamp or time.time(), entry.repository,
+             int(entry.private), entry.branch, entry.commit_sha, entry.files, int(entry.succeeded),
+             entry.message))
+
+    def publications(self, project_key: str = "", limit: int = 200) -> list[Publication]:
+        """Newest first, for one project or for all."""
+        rows = self._db.execute(
+            "SELECT project_key, project, repository, private, succeeded, branch, commit_sha, files, message, "
+            "timestamp FROM publications WHERE ? IN ('', project_key) ORDER BY id DESC LIMIT ?",
+            (project_key, limit))
+        return [Publication(**{**dict(row), "private": bool(row["private"]),
+                               "succeeded": bool(row["succeeded"])}) for row in rows]
 
     # --- Settings and activity ------------------------------------------------------------
 

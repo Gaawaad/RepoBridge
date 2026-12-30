@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 - GitHub publishing
+
+- Connect to GitHub in the browser through Git Credential Manager, or with a token.
+- Publish a project to a new repository (private by default) or an existing one, in three steps:
+  destination, files, review.
+- Checks files, and all earlier commits, for passwords, keys and tokens. Certain secrets are
+  blocked; possible ones need your confirmation.
+- Editable .gitignore and README.md suggestions.
+- Upload progress, cancellation, clear errors, and a publishing history.
+- New GitHub page, and a Publish button in the project details.
+
 ## 1.0.1
 
 - The app is now called RepoBridge. It was ProjectSync in 1.0.0.

@@ -7,17 +7,19 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
-from . import git_ops
+from . import git_ops, publishing
 from .database import Database
 from .discovery import ScanProgress, inspect_folder, path_key, scan
 from .discovery.scanner import is_inside
-from .models import GitInfo, Project
+from .errors import AppError
+from .github import Account, GitHubClient
+from .models import GitInfo, Project, Publication
 from .settings import Settings
 
 GIT_WORKERS = 4
 
 
-class InventoryError(Exception):
+class InventoryError(AppError):
     """An action could not be completed. The message is suitable for display."""
 
 
@@ -163,6 +165,40 @@ class Inventory:
         if known:
             project.parent_key = known.parent_key  # Not visible from inside the folder
         return project
+
+    def publish(self, prepared: publishing.Preparation, approval: publishing.Approval, account: Account,
+                report: publishing.Report = lambda _m, _p: None,
+                cancelled: Callable[[], bool] = lambda: False, **options) -> publishing.PublishResult:
+        """Publish an approved project and record the outcome, good or bad."""
+        project, destination = prepared.project, approval.destination
+        entry = Publication(project.key, project.name, destination.slug, destination.private, False,
+                            prepared.branch)
+        client = options.pop("client", None) or GitHubClient(account.token)
+        try:
+            result = publishing.publish(prepared, approval, account, client, report, cancelled, **options)
+        except AppError as error:
+            entry.message = str(error)
+            raise
+        else:
+            entry.succeeded, entry.commit_sha, entry.files = True, result.commit_sha, result.files
+            entry.repository, entry.private = result.repository.slug, result.repository.private
+            return result
+        finally:
+            if not entry.succeeded and not entry.message:
+                entry.message = "Stopped by an unexpected problem"
+            self._record(entry)
+
+    def _record(self, entry: Publication) -> None:
+        git = git_ops.inspect(self.db.project(entry.project_key).path)
+        with self.db.transaction():
+            self.db.add_publication(entry)
+            self.db.set_git(entry.project_key, git)
+            visibility = "private" if entry.private else "public"
+            if entry.succeeded:
+                self.db.log(f"Published {entry.project} to {entry.repository} ({visibility})")
+            else:
+                summary = entry.message.splitlines()[0]
+                self.db.log(f"Publishing {entry.project} to {entry.repository} failed: {summary}", "error")
 
     def hide(self, key: str) -> None:
         """Take a project out of the list without touching its files."""

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
-from ..models import Project
+from ..models import Project, Publication, Status
 from . import theme
 from .widgets import (
     button,
@@ -54,10 +55,12 @@ def git_summary(project: Project) -> list[tuple[str, str]]:
 class DetailsPanel(QWidget):
     refresh_requested = Signal(str)
     hide_requested = Signal(str)
+    publish_requested = Signal(str)
 
     def __init__(self):
         super().__init__()
         self.project: Project | None = None
+        self.last_publication: Callable[[str], Publication | None] = lambda _key: None
         self.setMinimumWidth(300)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -74,18 +77,21 @@ class DetailsPanel(QWidget):
         self._refresh = button("Refresh", self._on_refresh)
         self._hide = button("Hide", self._on_hide)
         self._hide.setToolTip("Remove from the list. Files stay untouched.")
-        self._open = button("Open folder", self._open_folder, primary=True)
+        self._open = button("Open folder", self._open_folder)
+        self.publish_button = button("Publish to GitHub…", self._on_publish, primary=True)
         self._github = button("View on GitHub", self._open_github)
         rows = QGridLayout()
         for position, widget in enumerate((self._open, button("Copy path", self._copy_path),
                                            self._refresh, self._hide)):
             rows.addWidget(widget, position // 2, position % 2)
         rows.addWidget(self._github, 2, 0, 1, 2)
+        rows.addWidget(self.publish_button, 3, 0, 1, 2)
         layout.addLayout(rows)
         self.setVisible(False)
 
     def set_busy(self, busy: bool) -> None:
         self._refresh.setEnabled(not busy)
+        self.publish_button.setEnabled(not busy)
 
     def show_project(self, project: Project | None) -> None:
         self.project = project
@@ -101,6 +107,12 @@ class DetailsPanel(QWidget):
         status.addWidget(label(project.status.value), 1)
         self._body.addLayout(status)
 
+        published = self.last_publication(project.key)
+        outcome = ""
+        if published:
+            outcome = format_date(published.timestamp)
+            outcome += f" to {published.repository}" if published.succeeded \
+                else f" failed: {published.message.splitlines()[0]}"
         rows = [("Location", _breakable(project.path)), ("Type", project.kind),
                 ("Language", project.language or "Unknown"), ("Framework", project.framework or "None detected"),
                 ("Also uses", ", ".join(project.technologies)),
@@ -108,7 +120,7 @@ class DetailsPanel(QWidget):
                 ("Modified", format_date(project.last_modified)),
                 ("Size", f"{format_size(project.size_bytes)} in {project.file_count:,} "
                          f"file{'s' * (project.file_count != 1)}, without dependencies and build output"),
-                *git_summary(project), ("Last checked", format_date(project.last_scanned))]
+                *git_summary(project), ("Published", outcome), ("Last checked", format_date(project.last_scanned))]
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(8)
@@ -120,6 +132,8 @@ class DetailsPanel(QWidget):
         self._body.addStretch()
         self._open.setEnabled(not project.missing)
         self._github.setVisible(bool(project.git.github_slug))
+        self.publish_button.setVisible(
+            project.status in (Status.LOCAL_ONLY, Status.OTHER_REMOTE, Status.CONNECTED))
 
     def _open_folder(self) -> None:
         # Only ever a folder: opening a file path would run it.
@@ -135,6 +149,10 @@ class DetailsPanel(QWidget):
     def _copy_path(self) -> None:
         if self.project:
             QGuiApplication.clipboard().setText(self.project.path)
+
+    def _on_publish(self) -> None:
+        if self.project:
+            self.publish_requested.emit(self.project.key)
 
     def _on_refresh(self) -> None:
         if self.project:

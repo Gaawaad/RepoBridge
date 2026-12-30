@@ -33,6 +33,8 @@ _ICONS = {
                  'height="5" rx="1"/>',
     "discover": '<circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/>',
     "projects": '<path d="M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+    "github": '<path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 8.5a4.8 4.8 0 0 1-.5 9.5"/>'
+              '<path d="M12 21v-9M9 15l3-3 3 3"/>',
     "activity": '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
     "settings": '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/>'
                 '<circle cx="8" cy="17" r="2"/>',
@@ -69,17 +71,33 @@ QLineEdit, QComboBox, QPlainTextEdit {{ background: {SURFACE}; border: 1px solid
 QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {{ border-color: {ACCENT}; }}
 QComboBox::drop-down {{ border: 0; width: 22px; }}
 QComboBox::down-arrow {{ image: url("{ASSETS}/chevron.svg"); width: 14px; height: 14px; }}
-QCheckBox::indicator, QListWidget::indicator {{ width: 15px; height: 15px; border: 1px solid {MUTED};
+QCheckBox::indicator, QListWidget::indicator, QTreeWidget::indicator {{
+    width: 15px; height: 15px; border: 1px solid {MUTED};
     border-radius: 4px; background: {BACKGROUND}; }}
-QCheckBox::indicator:checked, QListWidget::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT};
+QCheckBox::indicator:checked, QListWidget::indicator:checked, QTreeWidget::indicator:checked {{
+    background: {ACCENT}; border-color: {ACCENT};
     image: url("{ASSETS}/check.svg"); }}
+QRadioButton::indicator {{ width: 14px; height: 14px; border: 1px solid {MUTED}; border-radius: 8px;
+    background: {BACKGROUND}; }}
+QRadioButton::indicator:checked {{ border-color: {ACCENT}; background: qradialgradient(cx: 0.5, cy: 0.5,
+    radius: 0.5, fx: 0.5, fy: 0.5, stop: 0 {ACCENT}, stop: 0.5 {ACCENT}, stop: 0.6 {BACKGROUND},
+    stop: 1 {BACKGROUND}); }}
+QRadioButton:disabled, QCheckBox:disabled, QLabel:disabled, QLineEdit:disabled, QComboBox:disabled {{
+    color: #66727f; }}
+QTabWidget::pane {{ border: 0; }}
+QTabBar::tab {{ background: transparent; color: {MUTED}; padding: 8px 14px; border: 0;
+    border-bottom: 2px solid transparent; }}
+QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 2px solid {ACCENT}; }}
+QTabBar::tab:hover {{ color: {TEXT}; }}
 QCheckBox::indicator:focus {{ border-color: {ACCENT}; }}
 QComboBox QAbstractItemView {{ background: {RAISED}; border: 1px solid {BORDER};
     selection-background-color: {BORDER}; }}
-QTableView, QListWidget {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 8px; outline: 0;
+QTableView, QListWidget, QTreeWidget {{
+    background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 8px; outline: 0;
     alternate-background-color: #1b222a; gridline-color: transparent; }}
-QTableView::item, QListWidget::item {{ padding: 6px 8px; border: 0; }}
-QTableView::item:selected, QListWidget::item:selected {{ background: #24443c; color: {TEXT}; }}
+QTableView::item, QListWidget::item, QTreeWidget::item {{ padding: 6px 8px; border: 0; }}
+QTableView::item:selected, QListWidget::item:selected, QTreeWidget::item:selected {{
+    background: #24443c; color: {TEXT}; }}
 QHeaderView::section {{ background: {SURFACE}; color: {MUTED}; border: 0; border-bottom: 1px solid {BORDER};
     padding: 8px; font-weight: 600; }}
 QTableCornerButton::section {{ background: {SURFACE}; border: 0; }}

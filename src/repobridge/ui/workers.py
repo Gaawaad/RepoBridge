@@ -10,9 +10,10 @@ from typing import Any
 
 from PySide6.QtCore import QThread, Signal
 
-from ..database import Database, DatabaseError
+from ..database import Database
 from ..discovery import ScanProgress
-from ..inventory import Inventory, InventoryError
+from ..errors import AppError
+from ..inventory import Inventory
 
 UPDATE_INTERVAL = 0.08  # Seconds between progress signals, so the UI is never flooded
 
@@ -33,7 +34,7 @@ class Worker(QThread):
         try:
             with Database(self._database_path) as database:
                 result = self.work(Inventory(database))
-        except (InventoryError, DatabaseError) as error:
+        except AppError as error:
             self.failed.emit(str(error))
         except Exception as error:
             logging.exception("Background task failed")
@@ -74,3 +75,23 @@ class ActionWorker(Worker):
 
     def work(self, inventory: Inventory) -> Any:
         return self._action(inventory, self._cancel.is_set)
+
+
+class TaskWorker(ActionWorker):
+    """An action that also reports a message and a percentage, -1 when unknown."""
+
+    progressed = Signal(str, int)
+
+    def __init__(self, database_path: str, action: Callable, parent=None):
+        super().__init__(database_path, action, parent)
+        self._last: tuple[float, str] = (0.0, "")
+
+    def work(self, inventory: Inventory) -> Any:
+        return self._action(inventory, self._report, self._cancel.is_set)
+
+    def _report(self, message: str, percent: int) -> None:
+        now = time.monotonic()
+        topic = message.split(":")[0].split("(")[0]
+        if topic != self._last[1] or now - self._last[0] >= UPDATE_INTERVAL:
+            self._last = (now, topic)
+            self.progressed.emit(message, percent)

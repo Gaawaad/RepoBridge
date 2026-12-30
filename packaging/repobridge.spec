@@ -11,7 +11,7 @@ analysis = Analysis(
 
 # Qt parts that a widgets-only application never loads. They are a large share of the download.
 UNUSED = ("opengl32sw", "qt6quick", "qt6qml", "qt6pdf", "qt6virtualkeyboard", "qt6opengl", "qt6network",
-          "d3dcompiler", "libcrypto-3-x64", "libssl-3-x64", "qtvirtualkeyboardplugin",
+          "d3dcompiler", "qtvirtualkeyboardplugin",
           "\\translations\\", "\\tls\\", "\\networkinformation\\")
 
 

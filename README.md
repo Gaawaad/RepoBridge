@@ -3,10 +3,13 @@
 RepoBridge finds the software projects on your computer and keeps them in one searchable
 list. It is a Windows-first desktop app that runs locally.
 
-**Version 1.0 is the Project Finder.** It only reads: it changes nothing in your projects and
-makes no network requests. Publishing to GitHub arrives in 1.1, see [ROADMAP.md](ROADMAP.md).
+**Version 1.1 finds your projects and publishes them to GitHub.** Scanning only reads. Nothing is
+uploaded until you approve the repository, its visibility and the files. Synchronization arrives in
+1.2, see [ROADMAP.md](ROADMAP.md).
 
 ![All Projects page](docs/projects.png)
+
+![Review step before publishing](docs/publish.png)
 
 ## Run it on Windows
 
@@ -42,6 +45,15 @@ workflow builds it, tests it on Windows and attaches the zip to a draft release.
 **Register project…** adds a folder that is not recognized. **Hide** takes a project off the
 list without touching its files; Settings brings it back.
 
+### Publish a project
+
+1. Open **GitHub** and sign in with your browser. This uses Git Credential Manager, which is part
+   of Git for Windows. You can also paste a token.
+2. Select a project in **All Projects** and choose **Publish to GitHub…**.
+3. Choose a new repository, which is private unless you change it, or one you already have.
+4. Choose the files. Flagged files start unticked, and files that certainly hold secrets are blocked.
+5. Check the review page, then publish.
+
 | Status | Meaning |
 |---|---|
 | Local only | No Git remote |
@@ -56,7 +68,12 @@ list without touching its files; Settings brings it back.
 
 ## Limitations
 
-- "Up to date" and "to pull" reflect your last `git fetch`, because 1.0 never goes online.
+- "Up to date" and "to pull" reflect your last `git fetch` or publication. RepoBridge does not fetch yet.
+- After the first publication, use Git for further commits. Synchronization arrives in 1.2.
+- The secret check finds common patterns, not every possible secret. The review is still yours to do.
+- Not supported yet: Git LFS, submodule changes, and repositories whose own settings run filters or
+  redirect uploads. Git hooks are not run when publishing.
+- Only the current branch is published, without tags.
 - Folders without a known project file, `.git` or `.idea` are not detected. Register them by hand.
 - Size and file count leave out skipped folders, hidden folders and `.git`.
 - Folder links and junctions are not followed.
@@ -67,6 +84,9 @@ list without touching its files; Settings brings it back.
 
 The inventory, settings and log are in `%LOCALAPPDATA%\RepoBridge`. Delete that folder to start
 fresh. Set `REPOBRIDGE_DATA_DIR` to keep them elsewhere.
+
+RepoBridge stores your GitHub user name, never your password or token. Git's credential store keeps
+those, which on Windows is the Windows Credential Manager.
 
 ## Development
 

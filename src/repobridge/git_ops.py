@@ -1,4 +1,4 @@
-"""Read-only Git inspection through the installed ``git`` command.
+"""Run the installed ``git`` command, and inspect repositories without changing them.
 
 Scanned folders are untrusted. A repository's own config can name programs that
 ``git status`` runs, so everything of that kind is switched off here.
@@ -9,17 +9,30 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import Callable
 from functools import lru_cache
 from urllib.parse import urlsplit, urlunsplit
 
+from .errors import AppError, Cancelled
 from .models import GitInfo
 
 TIMEOUT_SECONDS = 30
+# Settings of the computer's user, as opposed to ones that steer Git to another repository.
+KEPT_VARIABLES = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_SSL_CAINFO",
+                  "GIT_SSL_CAPATH")
 
 
-class GitError(Exception):
+class GitError(AppError):
     """Git could not answer. The message is suitable for display."""
+
+    def __init__(self, message: str, output: str = ""):
+        super().__init__(message)
+        self.output = output  # Everything Git printed as an error
 
 
 @lru_cache(maxsize=1)
@@ -27,7 +40,23 @@ def git_executable() -> str | None:
     return shutil.which("git")
 
 
-def _run(path: str, *args: str, config: tuple[str, ...] = ()) -> str:
+def _stop(process: subprocess.Popen) -> None:
+    """End Git together with the helpers it started, such as git-remote-https."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW, timeout=10)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        process.kill()
+
+
+def run_bytes(path: str, *args: str, config: tuple[str, ...] = (), env: dict[str, str] | None = None,
+              stdin: bytes = b"", timeout: float = TIMEOUT_SECONDS,
+              cancelled: Callable[[], bool] = lambda: False,
+              on_message: Callable[[str], None] | None = None) -> bytes:
+    """Run Git and return its output. Network access is off unless ``env`` allows a protocol."""
     executable = git_executable()
     if not executable:
         raise GitError("Git is not installed or not on PATH")
@@ -35,23 +64,68 @@ def _run(path: str, *args: str, config: tuple[str, ...] = ()) -> str:
                "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}"]
     for item in config:
         command += ["-c", item]
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
-    env.update(GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="none", GIT_NO_LAZY_FETCH="1",
-               LC_ALL="C")
-    try:
-        done = subprocess.run(
-            command + list(args), capture_output=True, env=env, timeout=TIMEOUT_SECONDS,
-            stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except subprocess.TimeoutExpired:
-        raise GitError(f"Git did not answer within {TIMEOUT_SECONDS} seconds") from None
-    except OSError as error:
-        raise GitError(f"Git could not be started: {error.strerror or error}") from None
-    if done.returncode:
-        message = done.stderr.decode("utf-8", "replace").strip()
-        if "dubious ownership" in message:
-            raise GitError("Git refuses this folder because another user account owns it")
-        raise GitError(message.splitlines()[0] if message else f"Git exited with {done.returncode}")
-    return done.stdout.decode("utf-8", "replace")
+    variables = {k: v for k, v in os.environ.items()
+                 if not k.upper().startswith("GIT_") or k.upper() in KEPT_VARIABLES}
+    variables.update(GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="none", GIT_NO_LAZY_FETCH="1", LC_ALL="C")
+    variables.update(env or {})
+    # Files instead of pipes: no deadlocks, whatever the amount of input and output.
+    with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as output:
+        source.write(stdin)
+        source.seek(0)
+        try:
+            process = subprocess.Popen(
+                command + list(args), stdin=source, stdout=output, stderr=subprocess.PIPE, env=variables,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), start_new_session=os.name != "nt")
+        except OSError as error:
+            raise GitError(f"Git could not be started: {error.strerror or error}") from None
+        messages: list[str] = []
+        reader = threading.Thread(target=_read_messages, args=(process.stderr, messages, on_message),
+                                  daemon=True)
+        reader.start()
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                process.wait(0.05)
+                break
+            except subprocess.TimeoutExpired:
+                if cancelled():
+                    _stop(process)
+                    process.wait()
+                    raise Cancelled("Cancelled") from None
+                if time.monotonic() > deadline:
+                    _stop(process)
+                    process.wait()
+                    raise GitError(f"Git did not answer within {timeout:.0f} seconds") from None
+        reader.join(5)
+        if process.returncode:
+            message = "\n".join(messages).strip()
+            if "dubious ownership" in message:
+                raise GitError("Git refuses this folder because another user account owns it", message)
+            first = message.splitlines()[0] if message else f"Git exited with {process.returncode}"
+            raise GitError(first, message)
+        output.seek(0)
+        return output.read()
+
+
+def _read_messages(stream, messages: list[str], on_message: Callable[[str], None] | None) -> None:
+    """Collect error output; progress lines end in a carriage return and are only reported."""
+    pending = b""
+    with stream:
+        while chunk := stream.read1(4096):
+            pending += chunk
+            *lines, pending = re.split(rb"(?<=[\r\n])", pending)
+            for line in lines:
+                text = line.decode("utf-8", "replace").strip()
+                if text and not line.endswith(b"\r"):
+                    messages.append(text)
+                if text and on_message:
+                    on_message(text)
+    if pending.strip():
+        messages.append(pending.decode("utf-8", "replace").strip())
+
+
+def run(path: str, *args: str, **options) -> str:
+    return run_bytes(path, *args, **options).decode("utf-8", "replace")
 
 
 def find_root(path: str) -> str:
@@ -115,8 +189,8 @@ def parse_status(text: str) -> GitInfo:
     return info
 
 
-def _local_config(root: str) -> list[tuple[str, str]]:
-    fields = _run(root, "config", "--list", "--show-scope", "-z").split("\0")
+def local_config(root: str) -> list[tuple[str, str]]:
+    fields = run(root, "config", "--list", "--show-scope", "-z").split("\0")
     entries = []
     for scope, item in zip(fields[::2], fields[1::2], strict=False):
         if scope in ("local", "worktree"):
@@ -125,7 +199,7 @@ def _local_config(root: str) -> list[tuple[str, str]]:
     return entries
 
 
-def _pick_remote(config: list[tuple[str, str]], branch: str) -> str:
+def pick_remote(config: list[tuple[str, str]], branch: str) -> str:
     urls: dict[str, str] = {}
     tracking = ""
     for key, value in config:
@@ -142,7 +216,7 @@ def inspect(path: str) -> GitInfo:
     if not root:
         return GitInfo()
     try:
-        config = _local_config(root)
+        config = local_config(root)
         # An empty command disables a filter that the repository itself defines.
         overrides = []
         for key, _ in config:
@@ -150,13 +224,13 @@ def inspect(path: str) -> GitInfo:
                 if "=" in key:
                     raise GitError("Skipped: the repository defines an unusual filter name")
                 overrides += [f"{key}=", f"{key.rpartition('.')[0]}.required=false"]
-        text = _run(path, "status", "--porcelain=v2", "--branch", "--untracked-files=normal",
+        text = run(path, "status", "--porcelain=v2", "--branch", "--untracked-files=normal",
                     "--ignore-submodules=dirty", "--", ".", config=tuple(overrides))
     except GitError as error:
         return GitInfo(is_repo=True, root=root, error=str(error))
     info = parse_status(text)
     info.root = root
-    url = _pick_remote(config, info.branch)
+    url = pick_remote(config, info.branch)
     info.github_slug = github_slug(url)
     info.remote_url = strip_credentials(url)
     return info
