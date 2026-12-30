@@ -44,7 +44,7 @@ def check_connection(window):
     window.child_window(title="Use a token…", control_type="Button").click_input()
     dialog = window.child_window(title="Connect with a token", control_type="Window")
     wait_for(lambda: dialog.exists(), "the token window")
-    dialog.child_window(title="Token", control_type="Edit").type_keys("not-a-real-token")
+    dialog.child_window(control_type="Edit", found_index=0).type_keys("not-a-real-token")
     dialog.child_window(title="Connect", control_type="Button").click_input()
     wait_for(lambda: window.child_window(title="GitHub did not accept this token.").exists(),
              "GitHub's answer")
