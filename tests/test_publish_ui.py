@@ -1,7 +1,7 @@
 """Clicks through the publishing assistant, against the pretend GitHub."""
 
 import pytest
-from fake_github import TOKEN, FakeGitHub
+from fake_github import TOKEN
 from PySide6.QtCore import Qt
 
 from repobridge import paths
@@ -15,13 +15,6 @@ from repobridge.ui.main_window import MainWindow
 from repobridge.ui.publish import DESTINATION, FILES, PROBLEM, RESULT, REVIEW, PublishDialog
 
 ACCOUNT = Account("me", TOKEN, 42)
-
-
-@pytest.fixture
-def github(tmp_path):
-    fake = FakeGitHub(tmp_path / "remote")
-    yield fake
-    fake.close()
 
 
 @pytest.fixture
@@ -100,13 +93,13 @@ def test_public_needs_a_second_confirmation(qtbot, start, github):
 def test_flagged_files(qtbot, start, github):
     dialog = start({"app.py": "x", "wifi.ino": 'const char* password = "MyHomeWifi1";', "prod.env": "A=1"})
     go(dialog, FILES)
-    items = {i.text(0): i for i in dialog._items()}
+    items = {i.text(0): i for i in dialog.tree.items()}
     assert "Blocked" in items["prod.env"].text(3)
     assert not items["prod.env"].flags() & Qt.ItemFlag.ItemIsUserCheckable
     assert not dialog.next_button.autoDefault() or dialog.next_button.isDefault()
     assert items["wifi.ino"].checkState(0) == Qt.CheckState.Unchecked
-    dialog._select_all(True)
-    assert [f.path for f in dialog.selected()] == ["app.py"]
+    dialog.tree.select_all(True)
+    assert [f.path for f in dialog.tree.selected()] == ["app.py"]
     items["wifi.ino"].setCheckState(0, Qt.CheckState.Checked)
     go(dialog, REVIEW)
     assert "wifi.ino: Possible password" in dialog.review_list.toPlainText()
@@ -120,7 +113,7 @@ def test_flagged_files(qtbot, start, github):
 def test_edited_rules_update_the_list_before_review(qtbot, start):
     dialog = start({"app.py": "x", "data/big.csv": "1", "keep.csv": "2"})
     go(dialog, FILES)
-    items = {i.text(0): i for i in dialog._items()}
+    items = {i.text(0): i for i in dialog.tree.items()}
     items["keep.csv"].setCheckState(0, Qt.CheckState.Unchecked)
     dialog.rules.setPlainText("data/\n")
     dialog.next_button.click()

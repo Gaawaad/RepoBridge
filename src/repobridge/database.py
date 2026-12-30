@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import AppError
-from .models import Activity, GitInfo, Project, Publication
+from .models import Activity, GitInfo, Project, Publication, SyncRule, SyncRun
 
 ACTIVITY_LIMIT = 1000
 
@@ -62,6 +62,32 @@ MIGRATIONS = (
         message     TEXT NOT NULL DEFAULT ''
     );
     CREATE INDEX publications_by_project ON publications (project_key, id);
+    """,
+    """
+    ALTER TABLE projects ADD COLUMN sync_error TEXT NOT NULL DEFAULT '';
+    CREATE TABLE sync_rules (
+        project_key      TEXT PRIMARY KEY,
+        mode             TEXT NOT NULL,
+        interval_minutes INTEGER NOT NULL,
+        repository       TEXT NOT NULL,
+        private          INTEGER NOT NULL,
+        branch           TEXT NOT NULL,
+        last_run         REAL NOT NULL DEFAULT 0,
+        failing          INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE sync_runs (
+        id          INTEGER PRIMARY KEY,
+        project_key TEXT NOT NULL,
+        project     TEXT NOT NULL,
+        repository  TEXT NOT NULL,
+        trigger     TEXT NOT NULL,
+        outcome     TEXT NOT NULL,
+        message     TEXT NOT NULL,
+        pulled      INTEGER NOT NULL,
+        pushed      INTEGER NOT NULL,
+        timestamp   REAL NOT NULL
+    );
+    CREATE INDEX sync_runs_by_project ON sync_runs (project_key, id);
     """,
 )
 
@@ -181,6 +207,7 @@ class Database:
 
     def delete(self, key: str) -> None:
         self._db.execute("DELETE FROM projects WHERE key = ?", (key,))
+        self._db.execute("DELETE FROM sync_rules WHERE project_key = ?", (key,))
 
     # --- Publications ---------------------------------------------------------------------
 
@@ -200,6 +227,41 @@ class Database:
             (project_key, limit))
         return [Publication(**{**dict(row), "private": bool(row["private"]),
                                "succeeded": bool(row["succeeded"])}) for row in rows]
+
+    # --- Synchronization ------------------------------------------------------------------
+
+    def set_sync_error(self, key: str, message: str) -> None:
+        self._db.execute("UPDATE projects SET sync_error = ? WHERE key = ?", (message, key))
+
+    def sync_rules(self) -> dict[str, SyncRule]:
+        rows = self._db.execute("SELECT * FROM sync_rules")
+        return {row["project_key"]: SyncRule(**{**dict(row), "private": bool(row["private"]),
+                                                "failing": bool(row["failing"])}) for row in rows}
+
+    def save_sync_rule(self, rule: SyncRule) -> None:
+        self._db.execute(
+            "INSERT OR REPLACE INTO sync_rules (project_key, mode, interval_minutes, repository, private, "
+            "branch, last_run, failing) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (rule.project_key, rule.mode, rule.interval_minutes, rule.repository, int(rule.private),
+             rule.branch, rule.last_run, int(rule.failing)))
+
+    def mark_sync_run(self, key: str, timestamp: float, failing: bool) -> None:
+        self._db.execute("UPDATE sync_rules SET last_run = ?, failing = ? WHERE project_key = ?",
+                         (timestamp, int(failing), key))
+
+    def add_sync_run(self, run: SyncRun) -> None:
+        self._db.execute(
+            "INSERT INTO sync_runs (project_key, project, repository, trigger, outcome, message, pulled, pushed, "
+            "timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (run.project_key, run.project, run.repository, run.trigger, run.outcome, run.message, run.pulled,
+             run.pushed, run.timestamp or time.time()))
+
+    def sync_runs(self, project_key: str = "", limit: int = 200) -> list[SyncRun]:
+        """Newest first, for one project or for all."""
+        rows = self._db.execute(
+            "SELECT project_key, project, repository, trigger, outcome, message, pulled, pushed, timestamp "
+            "FROM sync_runs WHERE ? IN ('', project_key) ORDER BY id DESC LIMIT ?", (project_key, limit))
+        return [SyncRun(**dict(row)) for row in rows]
 
     # --- Settings and activity ------------------------------------------------------------
 

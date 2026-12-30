@@ -90,6 +90,8 @@ def main():
     time.sleep(1)
     ImageGrab.grab().save(screenshot)
     check_connection(window)
+    window.child_window(title_re=r"\s*Synchronization", control_type="CheckBox", found_index=0).click_input()
+    wait_for(lambda: window.child_window(title="No connected projects").exists(), "the synchronization page")
     window.close()
     process.wait(30)
     database.close()

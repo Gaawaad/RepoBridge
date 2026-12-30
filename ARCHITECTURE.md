@@ -29,6 +29,8 @@ src/repobridge/
   safety.py             Finds secrets, keys and oversized files
   templates.py          Suggested .gitignore and README.md
   publishing.py         Prepares, checks and performs a publication
+  syncing.py            Fetches, plans, merges and uploads; conflicts; commit history
+  scheduling.py         Decides when a project is due (no clock, no I/O beyond file dates)
   database.py           SQLite schema, migrations, queries
   settings.py           Typed settings stored in the database
   inventory.py          Joins discovery + Git + database; used by the UI
@@ -37,12 +39,12 @@ src/repobridge/
 tests/
 ```
 
-Dependencies point one way: `ui -> inventory -> publishing -> github, git_ops, safety -> models`,
+Dependencies point one way: `ui -> inventory -> syncing -> publishing -> github, git_ops, safety -> models`,
 with `inventory` also using `discovery` and `database`.
 Nothing below `ui` imports Qt, so all logic is testable without a display.
 
-Modules for later versions are not stubbed out. They will be added as `sync/` and
-`scheduling/` (1.2) and `ai/` (2.0).
+Modules for later versions are not stubbed out. The AI
+assistant will be added as `ai/` (2.0).
 
 ## Scan flow
 
@@ -72,6 +74,30 @@ The token reaches Git through an environment variable that applies to one host. 
 command line, in the repository's settings, in the log or in the database. The remote address
 is stored without credentials. A repository whose own settings could redirect the upload or run
 programs is refused.
+
+## Synchronization flow
+
+1. `prepare_sync` fetches the branch into its remote-tracking reference and lists both directions.
+   The project folder is only read.
+2. After the user's review, `synchronize` checks that nothing changed, commits the chosen files, and
+   fetches again.
+3. If both sides have new commits, `git merge-tree` merges them inside Git's object store. No file in
+   the project is touched. Conflicts are returned to the user, and the answers are only used if both
+   commits are still the ones they were given for.
+4. Every new file version is checked for secrets before the upload. What is on GitHub already is not
+   checked again.
+5. The finished result reaches the folder as a fast-forward, which Git refuses if it would overwrite
+   uncommitted or untracked files. Then it is pushed without force, so a race with someone else
+   fails safely and can be repeated.
+
+A crash, a conflict or a cancellation can therefore leave a local commit behind, but never a half
+merged folder.
+
+**Unattended runs.** A `SyncRule` stores the mode together with the repository, visibility and branch
+the user approved. The window looks once a minute for projects that are due. Automatic mode waits
+until files were left alone for two minutes, and asks GitHub every 15 minutes. After a problem it
+waits 30 minutes or for the next change. A lock keeps background work and the user's own actions apart,
+and opening a window cancels the background work.
 
 ## Rules worth knowing
 

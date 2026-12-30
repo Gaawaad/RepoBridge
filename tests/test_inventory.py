@@ -184,3 +184,18 @@ def test_damaged_projectsync_inventory_does_not_block_the_start():
     (paths.data_dir() / "projectsync.db").write_bytes(b"not a database" * 100)
     with Database(paths.database_path()) as db:
         assert db.projects() == []
+
+
+def test_inventory_of_version_1_1_is_upgraded(tmp_path, monkeypatch):
+    from repobridge import database
+    from repobridge.models import Project
+
+    path = tmp_path / "old.db"
+    current = database.MIGRATIONS
+    monkeypatch.setattr(database, "MIGRATIONS", current[:-1])
+    with database.Database(path) as old:
+        old.upsert(Project(key="k", path="/k", name="kept", kind="Python"))
+    monkeypatch.setattr(database, "MIGRATIONS", current)
+    with database.Database(path) as upgraded:
+        assert upgraded.projects()[0].name == "kept" and upgraded.projects()[0].sync_error == ""
+        assert upgraded.sync_rules() == {} and upgraded.sync_runs() == []

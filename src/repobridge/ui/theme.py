@@ -21,6 +21,7 @@ STATUS_COLOURS = {
     Status.CONNECTED: "#6aa9f4",
     Status.CHANGES_PENDING: "#e6b04c",
     Status.UP_TO_DATE: "#4cc38a",
+    Status.SYNC_FAILED: "#f0766d",
     Status.OTHER_REMOTE: "#b698ee",
     Status.CHECK_FAILED: "#f0766d",
     Status.MISSING: "#f0766d",
@@ -35,6 +36,7 @@ _ICONS = {
     "projects": '<path d="M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
     "github": '<path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 8.5a4.8 4.8 0 0 1-.5 9.5"/>'
               '<path d="M12 21v-9M9 15l3-3 3 3"/>',
+    "sync": '<path d="M20 11a8 8 0 0 0-14.3-4L3 9.5M3 4v5.5h5.5M4 13a8 8 0 0 0 14.3 4l2.7-2.5M21 20v-5.5h-5.5"/>',
     "activity": '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
     "settings": '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/>'
                 '<circle cx="8" cy="17" r="2"/>',

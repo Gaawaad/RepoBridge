@@ -3,11 +3,12 @@
 RepoBridge finds the software projects on your computer and keeps them in one searchable
 list. It is a Windows-first desktop app that runs locally.
 
-**Version 1.1 finds your projects and publishes them to GitHub.** Scanning only reads. Nothing is
-uploaded until you approve the repository, its visibility and the files. Synchronization arrives in
-1.2, see [ROADMAP.md](ROADMAP.md).
+**Version 1.2 finds your projects, publishes them to GitHub and keeps them synchronized.** Scanning only
+reads. Nothing is uploaded until you approve it. Later versions are in [ROADMAP.md](ROADMAP.md).
 
 ![All Projects page](docs/projects.png)
+
+![Synchronization page](docs/sync.png)
 
 ![Review step before publishing](docs/publish.png)
 
@@ -54,26 +55,38 @@ list without touching its files; Settings brings it back.
 4. Choose the files. Flagged files start unticked, and files that certainly hold secrets are blocked.
 5. Check the review page, then publish.
 
+### Synchronize a project
+
+1. Open **Synchronization**, select a project and choose **Synchronize now…**.
+2. Check what will be uploaded and what comes from GitHub, then confirm.
+3. If both sides changed the same lines, choose your version, the one from GitHub, or combine them.
+
+With **Synchronize** next to the project name you can choose a schedule, or **Automatically, after
+changes**. You are asked to approve this for each project. It works while RepoBridge is open, and it
+stops and shows *Synchronization failed* when something needs you.
+
 | Status | Meaning |
 |---|---|
 | Local only | No Git remote |
 | Connected to GitHub | Has a GitHub remote, but the branch does not track it yet |
 | Changes pending | Has a GitHub remote, and there is something to commit, push or pull |
-| Up to date | Matches GitHub as of your last fetch |
+| Up to date | Matches GitHub as of the last check |
+| Synchronization failed | The last attempt stopped; the Synchronization page says why |
 | Other remote | The remote is not on github.com |
 | Git check failed | Git gave an error; details show it |
 | Folder missing | The folder was moved or deleted |
 
-*Synchronization failed* arrives with synchronization in 1.2.
-
 ## Limitations
 
-- "Up to date" and "to pull" reflect your last `git fetch` or publication. RepoBridge does not fetch yet.
-- After the first publication, use Git for further commits. Synchronization arrives in 1.2.
+- "Up to date" reflects the last check. Use **Check GitHub for changes** for the current state.
+- Scheduled and automatic synchronization only run while RepoBridge is open.
+- Merging needs Git 2.38 or newer. Conflicts that involve renamed folders, submodules or links have to
+  be merged with Git; RepoBridge then stops without changing anything.
+- Merge commits are used, never rebase.
 - The secret check finds common patterns, not every possible secret. The review is still yours to do.
 - Not supported yet: Git LFS, submodule changes, and repositories whose own settings run filters or
-  redirect uploads. Git hooks are not run when publishing.
-- Only the current branch is published, without tags.
+  redirect uploads. Git hooks are not run.
+- Only the current branch is published and synchronized, without tags.
 - Folders without a known project file, `.git` or `.idea` are not detected. Register them by hand.
 - Size and file count leave out skipped folders, hidden folders and `.git`.
 - Folder links and junctions are not followed.

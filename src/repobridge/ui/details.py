@@ -56,6 +56,7 @@ class DetailsPanel(QWidget):
     refresh_requested = Signal(str)
     hide_requested = Signal(str)
     publish_requested = Signal(str)
+    sync_requested = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -79,6 +80,7 @@ class DetailsPanel(QWidget):
         self._hide.setToolTip("Remove from the list. Files stay untouched.")
         self._open = button("Open folder", self._open_folder)
         self.publish_button = button("Publish to GitHub…", self._on_publish, primary=True)
+        self.sync_button = button("Synchronize…", self._on_sync, primary=True)
         self._github = button("View on GitHub", self._open_github)
         rows = QGridLayout()
         for position, widget in enumerate((self._open, button("Copy path", self._copy_path),
@@ -86,12 +88,14 @@ class DetailsPanel(QWidget):
             rows.addWidget(widget, position // 2, position % 2)
         rows.addWidget(self._github, 2, 0, 1, 2)
         rows.addWidget(self.publish_button, 3, 0, 1, 2)
+        rows.addWidget(self.sync_button, 4, 0, 1, 2)
         layout.addLayout(rows)
         self.setVisible(False)
 
     def set_busy(self, busy: bool) -> None:
         self._refresh.setEnabled(not busy)
         self.publish_button.setEnabled(not busy)
+        self.sync_button.setEnabled(not busy)
 
     def show_project(self, project: Project | None) -> None:
         self.project = project
@@ -120,7 +124,8 @@ class DetailsPanel(QWidget):
                 ("Modified", format_date(project.last_modified)),
                 ("Size", f"{format_size(project.size_bytes)} in {project.file_count:,} "
                          f"file{'s' * (project.file_count != 1)}, without dependencies and build output"),
-                *git_summary(project), ("Published", outcome), ("Last checked", format_date(project.last_scanned))]
+                *git_summary(project), ("Synchronization", project.sync_error),
+                ("Published", outcome), ("Last checked", format_date(project.last_scanned))]
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(8)
@@ -134,6 +139,8 @@ class DetailsPanel(QWidget):
         self._github.setVisible(bool(project.git.github_slug))
         self.publish_button.setVisible(
             project.status in (Status.LOCAL_ONLY, Status.OTHER_REMOTE, Status.CONNECTED))
+        self.sync_button.setVisible(bool(project.git.github_slug) and project.status in (
+            Status.CHANGES_PENDING, Status.UP_TO_DATE, Status.SYNC_FAILED))
 
     def _open_folder(self) -> None:
         # Only ever a folder: opening a file path would run it.
@@ -153,6 +160,10 @@ class DetailsPanel(QWidget):
     def _on_publish(self) -> None:
         if self.project:
             self.publish_requested.emit(self.project.key)
+
+    def _on_sync(self) -> None:
+        if self.project:
+            self.sync_requested.emit(self.project.key)
 
     def _on_refresh(self) -> None:
         if self.project:

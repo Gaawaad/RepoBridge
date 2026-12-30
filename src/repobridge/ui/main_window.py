@@ -3,31 +3,39 @@
 from __future__ import annotations
 
 import os
+import time
 
-from PySide6.QtCore import QByteArray, QSize
+from PySide6.QtCore import QByteArray, QSize, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
     QHBoxLayout,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from .. import __version__
+from .. import __version__, syncing
 from ..database import Database
-from ..github import Account, auth
+from ..errors import AppError
+from ..github import Account, GitHubClient, auth
 from ..inventory import Inventory, ScanSummary
 from . import theme
 from .github_page import GitHubPage
 from .pages import ActivityPage, DashboardPage, DiscoverPage, ProjectsPage, SettingsPage
 from .publish import PublishDialog
+from .sync_dialog import SyncDialog
+from .sync_page import SyncPage, approval_box
 from .widgets import button, label, show_error
-from .workers import ActionWorker, ScanWorker, Worker
+from .workers import ActionWorker, ScanWorker, TaskWorker, Worker
 
-DASHBOARD, DISCOVER, PROJECTS, GITHUB, ACTIVITY, SETTINGS = range(6)
+DASHBOARD, DISCOVER, PROJECTS, GITHUB, SYNC, ACTIVITY, SETTINGS = range(7)
+
+TICK = 60_000  # Milliseconds between looks at the synchronization schedule
+SIGN_IN_RETRY = 15 * 60  # Seconds
 
 
 class MainWindow(QMainWindow):
@@ -37,7 +45,11 @@ class MainWindow(QMainWindow):
         self.inventory = Inventory(database)
         self.worker: Worker | None = None
         self.account: Account | None = None  # Kept in memory only
-        self.dialog: PublishDialog | None = None
+        self.dialog: PublishDialog | SyncDialog | None = None
+        self.background: TaskWorker | None = None  # Scheduled and automatic synchronization
+        self.reader: ActionWorker | None = None  # Commit history
+        self._wanted_history = ""
+        self._sign_in_retry = 0.0
         self.setWindowTitle("RepoBridge")
         self.setMinimumSize(980, 620)
         self.resize(1320, 820)
@@ -50,10 +62,12 @@ class MainWindow(QMainWindow):
         self.discover = DiscoverPage(settings)
         self.projects = ProjectsPage()
         self.github = GitHubPage()
+        self.sync = SyncPage()
         self.activity = ActivityPage()
         self.settings = SettingsPage(settings, os.path.dirname(os.path.abspath(database.path)))
         self.pages = QStackedWidget()
-        for page in (self.dashboard, self.discover, self.projects, self.github, self.activity, self.settings):
+        for page in (self.dashboard, self.discover, self.projects, self.github, self.sync, self.activity,
+                     self.settings):
             self.pages.addWidget(page)
 
         central = QWidget()
@@ -74,15 +88,25 @@ class MainWindow(QMainWindow):
         self.projects.details.refresh_requested.connect(self.refresh)
         self.projects.details.hide_requested.connect(self._hide_project)
         self.projects.details.publish_requested.connect(self.publish)
+        self.projects.details.sync_requested.connect(self.synchronize)
         self.projects.details.last_publication = lambda key: next(iter(self.db.publications(key, 1)), None)
         self.github.sign_in_requested.connect(self.sign_in)
         self.github.token_submitted.connect(self.use_token)
         self.github.disconnect_requested.connect(self.disconnect_account)
         self.github.cancel_requested.connect(self.cancel)
+        self.sync.sync_requested.connect(self.synchronize)
+        self.sync.check_requested.connect(self.check_for_changes)
+        self.sync.cancel_requested.connect(self.cancel)
+        self.sync.mode_requested.connect(self.set_sync_mode)
+        self.sync.history_requested.connect(self._read_history)
+        self.sync.projects_requested.connect(lambda: self.go_to(PROJECTS))
         self.settings.restore_requested.connect(self._unhide_project)
         self.github.show_account(settings.github_login)
         self.reload()
         self.go_to(DASHBOARD)
+        self.timer = QTimer(self, interval=TICK)
+        self.timer.timeout.connect(self.run_due)
+        self.timer.start()
 
     def _sidebar(self) -> QFrame:
         frame = QFrame()
@@ -104,7 +128,7 @@ class MainWindow(QMainWindow):
         self.nav = QButtonGroup(self)
         for index, (text, symbol) in enumerate((
                 ("Dashboard", "dashboard"), ("Discover Projects", "discover"), ("All Projects", "projects"),
-                ("GitHub", "github"),
+                ("GitHub", "github"), ("Synchronization", "sync"),
                 ("Activity", "activity"), ("Settings", "settings"))):
             item = QPushButton(theme.icon(symbol), "  " + text)
             item.setObjectName("nav")
@@ -138,6 +162,7 @@ class MainWindow(QMainWindow):
         self.projects.update_data(projects)
         self.activity.update_data(activity)
         self.github.update_data(self.db.publications())
+        self.sync.update_data(projects, self.db.sync_rules(), self.db.sync_runs(limit=1000))
         self.settings.update_data(self.db.projects(ignored=True))
 
     # --- Actions --------------------------------------------------------------------------
@@ -205,18 +230,25 @@ class MainWindow(QMainWindow):
         self._start(ActionWorker(self.db.path, action, self), done, "Disconnecting…", self._not_connected)
 
     def publish(self, key: str) -> None:
+        self._with_account(lambda: self._open_publish(key))
+
+    def _with_account(self, then) -> None:
+        """Continue once there is a usable sign-in, or lead to the GitHub page."""
         login = self.inventory.settings.github_login
         if self.account:
-            self._open_publish(key)
+            then()
         elif not login:
-            self.github.show_account("", "Connect to GitHub first, then publish your project.")
+            self.github.show_account("", "Connect to GitHub first, then try again.")
             self.go_to(GITHUB)
         else:
             def connected(account: Account) -> None:
                 self._connected(account)
-                self._open_publish(key)
+                then()
 
             def failed(error: str) -> None:
+                if "could not be reached" in error:
+                    show_error(self, "RepoBridge", error)
+                    return
                 self.inventory.settings.github_login = ""
                 self._not_connected(error)
 
@@ -224,10 +256,15 @@ class MainWindow(QMainWindow):
                                      self), connected, "Checking your GitHub sign-in…", failed)
 
     def _open_publish(self, key: str) -> None:
+        self._open(PublishDialog, key)
+
+    def _open(self, kind: type[PublishDialog] | type[SyncDialog], key: str) -> None:
         project = self.db.project(key)
         if project is None or self.dialog:
             return
-        self.dialog = PublishDialog(project, self.db.path, self.account, self)
+        if self.background:
+            self.background.cancel()  # What the user does now comes first
+        self.dialog = kind(project, self.db.path, self.account, self)
 
         def finished(_code: int) -> None:
             self.dialog.deleteLater()
@@ -236,6 +273,125 @@ class MainWindow(QMainWindow):
 
         self.dialog.finished.connect(finished)
         self.dialog.open()
+
+    # --- Synchronization ------------------------------------------------------------------
+
+    def synchronize(self, key: str) -> None:
+        self._with_account(lambda: self._open(SyncDialog, key))
+
+    def check_for_changes(self) -> None:
+        keys = [p.key for p in self.db.projects() if p.git.github_slug]
+
+        def start() -> None:
+            account = self.account
+
+            def done(problems: list[str]) -> None:
+                self.sync.show_note("\n".join(problems[:5]) or "Checked. The list shows the state on GitHub.")
+
+            worker = TaskWorker(self.db.path, lambda inv, report, cancelled: inv.check_for_changes(
+                keys, account, report, cancelled), self)
+            worker.progressed.connect(lambda text, _percent: self.sync.show_note(text))
+            self._start(worker, done, "Asking GitHub…")
+
+        self._with_account(start)
+
+    def set_sync_mode(self, key: str, mode: str, minutes: int) -> None:
+        project = self.db.project(key)
+        if project is None:
+            return
+        rule = self.db.sync_rules().get(key)
+        if mode == "manual":
+            if rule and rule.mode != "manual":
+                self.inventory.set_sync_mode(project, mode, minutes, rule.private)
+            self.reload()
+            return
+
+        def start() -> None:
+            account = self.account
+
+            def ask(repository) -> None:
+                box = approval_box(project, repository.private, mode, minutes, self)
+                self.approval = box
+
+                def answered(_code: int) -> None:
+                    if box.buttonRole(box.clickedButton()) == QMessageBox.ButtonRole.AcceptRole:
+                        self.inventory.set_sync_mode(project, mode, minutes, repository.private)
+                    self.reload()
+
+                box.finished.connect(answered)
+                box.open()
+
+            self._start(ActionWorker(self.db.path, lambda _inv, _cancelled: GitHubClient(
+                account.token).repository(project.git.github_slug), self), ask, "Asking GitHub…")
+
+        self._with_account(start)
+
+    def run_due(self) -> None:
+        """Start scheduled and automatic synchronizations. The user's own actions go first."""
+        login = self.inventory.settings.github_login
+        if self.worker or self.dialog or self.background or not login \
+                or all(rule.mode == "manual" for rule in self.db.sync_rules().values()):
+            return
+        account = self.account
+        may_sign_in = time.time() >= self._sign_in_retry
+
+        def action(inventory, report, cancelled):
+            due = inventory.due_projects(time.time())
+            if not due:
+                return account, "", False
+            current = account
+            if current is None:
+                if not may_sign_in:
+                    return None, "", False
+                try:
+                    current = auth.connect(False, login, cancelled)
+                except AppError as error:
+                    return None, f"Scheduled synchronization is waiting. {error}", False
+            for key in due:
+                if cancelled():
+                    break
+                inventory.synchronize_unattended(key, current, report, cancelled)
+            return current, "", True
+
+        def done(outcome) -> None:
+            self.background = None
+            found, problem, ran = outcome
+            if found and self.account is None and self.inventory.settings.github_login == login:
+                self.account = found
+            if problem:
+                self._sign_in_retry = time.time() + SIGN_IN_RETRY
+                self.sync.show_note(problem)
+            if ran:
+                self.reload()
+
+        def failed(error: str) -> None:
+            self.background = None
+            self.sync.show_note(error)
+
+        self.background = TaskWorker(self.db.path, action, self)
+        self.background.completed.connect(done)
+        self.background.failed.connect(failed)
+        self.background.finished.connect(self.background.deleteLater)
+        self.background.start()
+
+    def _read_history(self, key: str) -> None:
+        self._wanted_history = key
+        project = self.db.project(key)
+        if self.reader or project is None:
+            return  # The running one starts the next when it ends
+        path = project.path
+
+        def finish(commits, problem: str = "") -> None:
+            self.reader = None
+            self.sync.show_history(key, commits, problem)
+            if self._wanted_history != key:
+                self._read_history(self._wanted_history)
+
+        self.reader = ActionWorker(self.db.path, lambda _inv, _cancelled: syncing.history(path), self)
+        self.reader.completed.connect(finish)
+        self.reader.failed.connect(lambda error: finish([], error))
+        self.reader.finished.connect(self.reader.deleteLater)
+        self.reader.start()
 
     def cancel(self) -> None:
         if self.worker:
@@ -284,18 +440,21 @@ class MainWindow(QMainWindow):
         self.discover.set_busy(busy, message)
         self.projects.details.set_busy(busy)
         self.github.set_busy(busy, message)
+        self.sync.set_busy(busy, message)
+        if not busy:
+            self.sync.show_note("")
 
     def _on_scanned(self, summary: ScanSummary) -> None:
         self.discover.show_result(summary.describe(), summary)
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
-        if self.worker:
-            worker = self.worker
+        self.timer.stop()
+        for worker in filter(None, (self.worker, self.background, self.reader)):
             worker.completed.disconnect()
             worker.failed.disconnect()
             worker.cancel()
             self.hide()
             worker.wait()  # What was found so far is saved before leaving
-            self.worker = None
+        self.worker = self.background = self.reader = None
         self.db.set_setting("window_geometry", bytes(self.saveGeometry().toBase64()).decode())
         event.accept()

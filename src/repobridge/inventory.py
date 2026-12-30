@@ -1,22 +1,28 @@
-"""The use cases of version 1.0: scan, register, refresh, hide."""
+"""The use cases: scan, register, refresh, hide, publish, synchronize."""
 
 from __future__ import annotations
 
 import os
+import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
-from . import git_ops, publishing
+from . import git_ops, publishing, scheduling, syncing
 from .database import Database
 from .discovery import ScanProgress, inspect_folder, path_key, scan
 from .discovery.scanner import is_inside
-from .errors import AppError
+from .errors import AppError, Cancelled
 from .github import Account, GitHubClient
-from .models import GitInfo, Project, Publication
+from .github.client import Repository
+from .models import GitInfo, Project, Publication, SyncRule, SyncRun
 from .settings import Settings
 
 GIT_WORKERS = 4
+
+# A synchronization in the background must not meet one the user starts.
+ONE_AT_A_TIME = threading.Lock()
 
 
 class InventoryError(AppError):
@@ -152,6 +158,7 @@ class Inventory:
         if project.key != key:
             raise InventoryError("This path now points to a different folder. Run a scan.")
         self.db.upsert(project)
+        self.db.set_sync_error(key, "")  # The user looked into it; a new attempt will tell
         return self.db.project(key)
 
     def _inspect(self, path: str, cancelled: Callable[[], bool]) -> Project:
@@ -175,7 +182,8 @@ class Inventory:
                             prepared.branch)
         client = options.pop("client", None) or GitHubClient(account.token)
         try:
-            result = publishing.publish(prepared, approval, account, client, report, cancelled, **options)
+            with ONE_AT_A_TIME:
+                result = publishing.publish(prepared, approval, account, client, report, cancelled, **options)
         except AppError as error:
             entry.message = str(error)
             raise
@@ -193,12 +201,137 @@ class Inventory:
         with self.db.transaction():
             self.db.add_publication(entry)
             self.db.set_git(entry.project_key, git)
+            if entry.succeeded:
+                self.db.set_sync_error(entry.project_key, "")
             visibility = "private" if entry.private else "public"
             if entry.succeeded:
                 self.db.log(f"Published {entry.project} to {entry.repository} ({visibility})")
             else:
                 summary = entry.message.splitlines()[0]
                 self.db.log(f"Publishing {entry.project} to {entry.repository} failed: {summary}", "error")
+
+    # --- Synchronization ------------------------------------------------------------------
+
+    def check_for_changes(self, keys: list[str], account: Account, report: publishing.Report,
+                          cancelled: Callable[[], bool], client: GitHubClient | None = None,
+                          **options) -> list[str]:
+        """Ask GitHub about several projects. Returns what went wrong, one line per project."""
+        client, problems = client or GitHubClient(account.token), []
+        for index, key in enumerate(keys):
+            project = self.db.project(key)
+            if cancelled():
+                break
+            if project is None or project.missing:
+                continue
+            report(f"Checking {project.name}", index * 100 // len(keys))
+            try:
+                syncing.check_remote(project, account, client, cancelled=cancelled, **options)
+            except Cancelled:
+                break
+            except AppError as error:
+                problems.append(f"{project.name}: {error}")
+            self.db.set_git(key, git_ops.inspect(project.path))
+        return problems
+
+    def synchronize(self, plan: syncing.SyncPlan, selected: set[str], message: str, account: Account,
+                    report: publishing.Report = lambda _m, _p: None,
+                    cancelled: Callable[[], bool] = lambda: False, client: GitHubClient | None = None,
+                    **options) -> syncing.SyncResult:
+        """Carry out a plan the user reviewed, and record the outcome."""
+        client = client or GitHubClient(account.token)
+        return self._recorded(plan.prepared.project, plan.repository.slug, "manual", lambda: syncing.synchronize(
+            plan, selected, message, account, client, report, cancelled, **options))
+
+    def synchronize_unattended(self, key: str, account: Account, report: publishing.Report,
+                               cancelled: Callable[[], bool], client: GitHubClient | None = None,
+                               **options) -> syncing.SyncResult | None:
+        """One scheduled or automatic run. Problems are recorded, not raised."""
+        project, rule = self.db.project(key), self.db.sync_rules().get(key)
+        if project is None or rule is None or rule.mode == "manual" or project.missing:
+            return None
+        client = client or GitHubClient(account.token)
+        approved = Repository(rule.repository, rule.private, True)
+        try:
+            return self._recorded(project, rule.repository, rule.mode, lambda: syncing.synchronize_unattended(
+                project, approved, rule.branch, account, client, report, cancelled, **options))
+        except AppError:
+            return None
+
+    def prepare_sync(self, project: Project, account: Account, report: publishing.Report = lambda _m, _p: None,
+                     cancelled: Callable[[], bool] = lambda: False, client: GitHubClient | None = None,
+                     **options) -> syncing.SyncPlan:
+        with ONE_AT_A_TIME:
+            return syncing.prepare_sync(project, account, client or GitHubClient(account.token), report,
+                                        cancelled, **options)
+
+    def _recorded(self, project: Project, slug: str, trigger: str,
+                  action: Callable[[], syncing.SyncResult]) -> syncing.SyncResult:
+        run = SyncRun(project.key, project.name, slug, trigger, "failed", "Stopped by an unexpected problem")
+        try:
+            with ONE_AT_A_TIME:
+                result = action()
+        except AppError as error:
+            run.message = str(error)
+            run.outcome = {syncing.ConflictsFound: "conflict", syncing.NeedsReview: "review",
+                           Cancelled: "cancelled"}.get(type(error), "failed")
+            raise
+        else:
+            run.pulled, run.pushed, run.message = result.pulled, result.pushed, result.describe()
+            run.outcome = "synced" if result.pulled or result.pushed else "current"
+            return result
+        finally:
+            self._record_sync(run)
+
+    def _record_sync(self, run: SyncRun) -> None:
+        git = git_ops.inspect(self.db.project(run.project_key).path)
+        failing = run.outcome in ("failed", "conflict", "review")
+        unattended = run.trigger != "manual"
+        previous = next(iter(self.db.sync_runs(run.project_key, 1)), None)
+        repeated = previous and (previous.outcome, previous.message) == (run.outcome, run.message)
+        with self.db.transaction():
+            self.db.set_git(run.project_key, git)
+            self.db.mark_sync_run(run.project_key, time.time(), failing)
+            if run.outcome != "cancelled":
+                self.db.set_sync_error(run.project_key, run.message if failing else "")
+            # Unattended runs that change nothing, or repeat a known problem, would flood the history.
+            if unattended and (run.outcome in ("current", "cancelled") or (failing and repeated)):
+                return
+            self.db.add_sync_run(run)
+            if failing:
+                summary = run.message.splitlines()[0]
+                self.db.log(f"Synchronizing {run.project} did not finish: {summary}", "error")
+            elif run.outcome == "synced":
+                self.db.log(f"Synchronized {run.project} with {run.repository}: {run.message}")
+
+    def set_sync_mode(self, project: Project, mode: str, interval_minutes: int, private: bool) -> None:
+        """Store the user's choice together with the destination it applies to."""
+        self.db.save_sync_rule(SyncRule(project.key, mode, interval_minutes, project.git.github_slug, private,
+                                        project.git.branch))
+        what = {"manual": "manual", "scheduled": scheduling.interval_text(interval_minutes).lower(),
+                "automatic": "automatic"}[mode]
+        self.db.log(f"Synchronization of {project.name} with {project.git.github_slug} set to: {what}")
+
+    def due_projects(self, now: float) -> list[str]:
+        """Projects whose unattended synchronization should run now. Looks at local files only."""
+        due = []
+        for key, rule in self.db.sync_rules().items():
+            project = self.db.project(key)
+            if rule.mode == "manual" or project is None or project.ignored or not os.path.isdir(project.path):
+                continue
+            changed_at = None
+            if rule.mode == "automatic":
+                try:
+                    changed_at = scheduling.newest_change(project.path, git_ops.pending_paths(project.path))
+                except AppError:
+                    pass
+                git = git_ops.inspect(project.path)
+                if git != project.git:
+                    self.db.set_git(key, git)
+                if changed_at is None and git.ahead:
+                    changed_at = 0.0 if not rule.failing else None
+            if scheduling.is_due(rule, now, changed_at):
+                due.append(key)
+        return due
 
     def hide(self, key: str) -> None:
         """Take a project out of the list without touching its files."""

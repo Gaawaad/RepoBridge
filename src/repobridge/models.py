@@ -11,6 +11,7 @@ class Status(StrEnum):
     CONNECTED = "Connected to GitHub"
     CHANGES_PENDING = "Changes pending"
     UP_TO_DATE = "Up to date"
+    SYNC_FAILED = "Synchronization failed"
     OTHER_REMOTE = "Other remote"
     CHECK_FAILED = "Git check failed"
     MISSING = "Folder missing"
@@ -50,6 +51,7 @@ class Project:
     source: str = "scan"  # "scan" or "manual"
     missing: bool = False
     ignored: bool = False
+    sync_error: str = ""  # Why the last synchronization did not succeed
     first_seen: float = 0.0
     last_scanned: float = 0.0
 
@@ -64,6 +66,8 @@ class Project:
             return Status.LOCAL_ONLY
         if not git.github_slug:
             return Status.OTHER_REMOTE
+        if self.sync_error:
+            return Status.SYNC_FAILED
         if git.changed_files or git.ahead or git.behind:
             return Status.CHANGES_PENDING
         # Without an upstream branch there is nothing to compare against.
@@ -90,4 +94,31 @@ class Publication:
     commit_sha: str = ""
     files: int = 0
     message: str = ""
+    timestamp: float = 0.0
+
+
+@dataclass
+class SyncRule:
+    """How a project is synchronized, and exactly what the user approved for doing it unattended."""
+
+    project_key: str
+    mode: str = "manual"  # "manual", "scheduled" or "automatic"
+    interval_minutes: int = 60
+    repository: str = ""
+    private: bool = True
+    branch: str = ""
+    last_run: float = 0.0
+    failing: bool = False
+
+
+@dataclass
+class SyncRun:
+    project_key: str
+    project: str
+    repository: str
+    trigger: str  # "manual", "scheduled" or "automatic"
+    outcome: str  # "synced", "current", "conflict", "review", "failed" or "cancelled"
+    message: str
+    pulled: int = 0
+    pushed: int = 0
     timestamp: float = 0.0

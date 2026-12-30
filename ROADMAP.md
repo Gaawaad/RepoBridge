@@ -4,8 +4,8 @@
 |---|---|---|
 | 1.0 | Project Finder | Built |
 | 1.1 | GitHub publishing: sign-in, create repository, file review, first push | Built |
-| 1.2 | Synchronization: change detection, manual and scheduled sync, history, conflicts | Next |
-| 2.0 | AI assistant: Groq, Gemini, NVIDIA, Ollama, with review before use | Planned |
+| 1.2 | Synchronization: change detection, manual and scheduled sync, history, conflicts | Built |
+| 2.0 | AI assistant: Groq, Gemini, NVIDIA, Ollama, with review before use | Next |
 | 2.1 | Collections, favorites, archive, duplicate copies, import, clone, storage, export | Planned |
 | 3.0 | Windows installer, tray, startup, themes, updates, settings backup, Linux and macOS | Planned |
 
@@ -39,6 +39,19 @@
 7. Uploads show progress and can be cancelled. A failure says what was already done, and the
    upload can be repeated.
 8. Each attempt is recorded with time, destination and result.
+
+## Version 1.2 acceptance criteria
+
+1. Changes on both sides are detected and shown before anything happens: files to upload, commits
+   and files to receive, and what .gitignore leaves out.
+2. Large files and possible secrets start unselected, and certain secrets are blocked, also in
+   commits that were made outside RepoBridge.
+3. Pull, merge and push never overwrite uncommitted files, untracked files or commits on GitHub.
+4. A conflict is explained, changes no file until the user has decided, and can be resolved in the app.
+5. Scheduled and automatic synchronization run only for projects the user approved, for the approved
+   repository, visibility and branch, and stop for anything a person has to decide.
+6. Every synchronization is recorded with time, trigger and result. Commit history can be viewed.
+7. All of this runs off the UI thread and can be cancelled.
 
 ## Rules that apply to every later version
 

@@ -2,25 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QBrush, QColor, QDesktopServices
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDialog,
     QGridLayout,
     QHBoxLayout,
-    QHeaderView,
     QLineEdit,
     QPlainTextEdit,
-    QProgressBar,
     QRadioButton,
     QStackedWidget,
     QTabWidget,
-    QTreeWidget,
-    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -29,43 +22,27 @@ from .. import templates
 from ..github import Account, GitHubClient, suggest_name, valid_name
 from ..github.client import Repository
 from ..models import Project
-from ..publishing import Approval, Destination, FileEntry, Preparation, PublishResult, prepare
-from ..safety import Level
+from ..publishing import Approval, Destination, Preparation, PublishResult, prepare
 from . import theme
-from .widgets import button, clear_layout, format_size, label, plain_tooltip
-from .workers import TaskWorker
+from .assistant import PROBLEM, WAIT, FileTree, TaskDialog, new_page
+from .widgets import button, clear_layout, format_size, label
 
-WAIT, PROBLEM, DESTINATION, FILES, REVIEW, RESULT = range(6)
+DESTINATION, FILES, REVIEW, RESULT = range(2, 6)
 MAX_LISTED = 2000  # Rows in read-only lists
-
-COLOURS = {Level.WARN: theme.LEVEL_COLOURS["warning"], Level.BLOCK: theme.LEVEL_COLOURS["error"]}
-
-
-def _page() -> tuple[QWidget, QVBoxLayout]:
-    page = QWidget()
-    layout = QVBoxLayout(page)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(10)
-    return page, layout
-
-
-class PublishDialog(QDialog):
+class PublishDialog(TaskDialog):
     """``options`` reach the publishing code; tests use them to replace GitHub."""
 
     def __init__(self, project: Project, database_path: str, account: Account, parent=None,
                  client: GitHubClient | None = None, **options):
-        super().__init__(parent)
-        self.project, self.account, self._database_path = project, account, database_path
+        super().__init__(database_path, parent)
+        self.project, self.account = project, account
         self.client = client or GitHubClient(account.token)
         self._options = options
         self.prepared: Preparation | None = None
         self.result_info: PublishResult | None = None
         self._linked: Repository | None = None
         self._repositories: list[Repository] | None = None
-        self._decisions: dict[str, bool] = {}
         self._reviewed_rules = ""
-        self._worker: TaskWorker | None = None
-        self._closing = False
 
         self.setWindowTitle("Publish to GitHub")
         self.setModal(True)
@@ -101,28 +78,8 @@ class PublishDialog(QDialog):
 
     # --- Pages ----------------------------------------------------------------------------
 
-    def _wait_page(self) -> QWidget:
-        page, layout = _page()
-        layout.addStretch()
-        self.progress_text = label("", "heading")
-        self.progress_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.bar = QProgressBar()
-        self.bar.setTextVisible(False)
-        layout.addWidget(self.progress_text)
-        layout.addWidget(self.bar)
-        layout.addStretch()
-        return page
-
-    def _problem_page(self) -> QWidget:
-        page, layout = _page()
-        self.problem = label("", wrap=True)
-        self.problem.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(self.problem)
-        layout.addStretch()
-        return page
-
     def _destination_page(self) -> QWidget:
-        page, layout = _page()
+        page, layout = new_page()
         self.new_choice = QRadioButton("Create a new repository")
         self.new_choice.setChecked(True)
         self.existing_choice = QRadioButton("Use a repository I already have")
@@ -166,33 +123,24 @@ class PublishDialog(QDialog):
         return page
 
     def _files_page(self) -> QWidget:
-        page, layout = _page()
+        page, layout = new_page()
         self.tabs = QTabWidget()
-        files, files_layout = _page()
+        files, files_layout = new_page()
         files_layout.setContentsMargins(0, 10, 0, 0)
-        self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["File", "Change", "Size", "Note"])
-        self.tree.setRootIsDecorated(False)
-        self.tree.setUniformRowHeights(True)
-        self.tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)
-        header = self.tree.header()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        header.setStretchLastSection(False)
-        for column, width in ((1, 80), (2, 80), (3, 300)):
-            self.tree.setColumnWidth(column, width)
-        self.tree.itemChanged.connect(self._on_item_changed)
+        self.tree = FileTree()
+        self.tree.changed.connect(self._update_count)
         files_layout.addWidget(self.tree, 1)
         row = QHBoxLayout()
         self.count = label("", "muted")
         row.addWidget(self.count, 1)
         for text, checked in (("Select all unflagged", True), ("Select none", False)):
-            choice = button(text, lambda c=checked: self._select_all(c))
+            choice = button(text, lambda c=checked: self.tree.select_all(c))
             choice.setAutoDefault(False)
             row.addWidget(choice)
         files_layout.addLayout(row)
         self.tabs.addTab(files, "Files")
 
-        rules, rules_layout = _page()
+        rules, rules_layout = new_page()
         rules_layout.setContentsMargins(0, 10, 0, 0)
         self.write_rules = QCheckBox("Save these rules as .gitignore in the project")
         self.rules = QPlainTextEdit()
@@ -208,7 +156,7 @@ class PublishDialog(QDialog):
         rules_layout.addLayout(row)
         self.tabs.addTab(rules, ".gitignore")
 
-        readme, readme_layout = _page()
+        readme, readme_layout = new_page()
         readme_layout.setContentsMargins(0, 10, 0, 0)
         self.write_readme = QCheckBox("Add this README.md to the project")
         self.readme = QPlainTextEdit()
@@ -218,7 +166,7 @@ class PublishDialog(QDialog):
         readme_layout.addWidget(self.write_readme)
         self._readme_tab = self.tabs.addTab(readme, "README.md")
 
-        ignored, ignored_layout = _page()
+        ignored, ignored_layout = new_page()
         ignored_layout.setContentsMargins(0, 10, 0, 0)
         ignored_layout.addWidget(label("Left out by ignore rules. These are never uploaded.", "muted"))
         self.ignored = QPlainTextEdit(readOnly=True)
@@ -235,7 +183,7 @@ class PublishDialog(QDialog):
         return page
 
     def _review_page(self) -> QWidget:
-        page, layout = _page()
+        page, layout = new_page()
         self.summary = QGridLayout()
         self.summary.setColumnStretch(1, 1)
         self.summary.setHorizontalSpacing(16)
@@ -252,7 +200,7 @@ class PublishDialog(QDialog):
         return page
 
     def _result_page(self) -> QWidget:
-        page, layout = _page()
+        page, layout = new_page()
         layout.addStretch()
         self.result_title = label("", "title")
         self.result_text = label("", wrap=True)
@@ -306,43 +254,6 @@ class PublishDialog(QDialog):
         elif current == REVIEW:
             self._publish()
 
-    def reject(self) -> None:
-        if self._worker:
-            self._closing = self.prepared is None  # Later steps return to where they started
-            self._worker.cancel()
-            self.close_button.setEnabled(False)
-            self.progress_text.setText("Cancelling…")
-        else:
-            super().reject()
-
-    # --- Background work ------------------------------------------------------------------
-
-    def _run(self, action, on_done: Callable, on_failed: Callable[[str], None]) -> None:
-        self._show(WAIT)
-        self.bar.setRange(0, 0)
-        worker = TaskWorker(self._database_path, action, self)
-        self._worker = worker
-
-        def finish(handler, value) -> None:
-            self._worker = None
-            if self._closing:
-                super(PublishDialog, self).reject()
-            else:
-                handler(value)
-
-        worker.progressed.connect(self._on_progress)
-        worker.completed.connect(lambda value: finish(on_done, value))
-        worker.failed.connect(lambda text: finish(on_failed, text))
-        worker.finished.connect(worker.deleteLater)
-        worker.start()
-
-    def _on_progress(self, text: str, percent: int) -> None:
-        if not self.close_button.isEnabled():
-            return  # Keep showing that it is being cancelled
-        self.progress_text.setText(text)
-        self.bar.setRange(0, 0 if percent < 0 else 100)
-        self.bar.setValue(max(percent, 0))
-
     def _load(self) -> None:
         project, client = self.project, self.client
 
@@ -356,10 +267,6 @@ class PublishDialog(QDialog):
             return prepared, client.owners(), None, client.repositories()
 
         self._run(action, self._loaded, self._cannot)
-
-    def _cannot(self, text: str) -> None:
-        self.problem.setText(text)
-        self._show(PROBLEM)
 
     def _loaded(self, loaded) -> None:
         self.prepared, owners, self._linked, self._repositories = loaded
@@ -435,58 +342,14 @@ class PublishDialog(QDialog):
     # --- Step 2 ---------------------------------------------------------------------------
 
     def _fill_files(self) -> None:
-        self.tree.blockSignals(True)
-        self.tree.clear()
-        items = []
-        for entry in self.prepared.files:
-            note = entry.finding.reason if entry.finding else ""
-            item = QTreeWidgetItem([entry.path, entry.change,
-                                    "" if entry.change == "Deleted" else format_size(entry.size), note])
-            item.setData(0, Qt.ItemDataRole.UserRole, entry)
-            item.setToolTip(0, plain_tooltip(entry.path))
-            item.setToolTip(3, plain_tooltip(note))
-            if entry.level is Level.BLOCK:
-                item.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
-                item.setText(3, f"Blocked: {note}")
-                item.setToolTip(3, plain_tooltip(f"Cannot be published. {note}"))
-            else:
-                wanted = self._decisions.get(entry.path, entry.level is Level.OK)
-                item.setCheckState(0, Qt.CheckState.Checked if wanted else Qt.CheckState.Unchecked)
-            if entry.level in COLOURS:
-                item.setForeground(3, QBrush(QColor(COLOURS[entry.level])))
-            items.append(item)
-        self.tree.addTopLevelItems(items)
-        self.tree.blockSignals(False)
+        self.tree.fill(self.prepared.files)
         left_out = self.prepared.left_out
         self.ignored.setPlainText("\n".join(left_out[:MAX_LISTED]) or "Nothing")
         self.tabs.setTabText(self._ignored_tab, f"Left out ({len(left_out):,})")
         self._update_count()
 
-    def _items(self) -> list[QTreeWidgetItem]:
-        return [self.tree.topLevelItem(row) for row in range(self.tree.topLevelItemCount())]
-
-    def selected(self) -> list[FileEntry]:
-        return [item.data(0, Qt.ItemDataRole.UserRole) for item in self._items()
-                if item.checkState(0) == Qt.CheckState.Checked]
-
-    def _on_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
-        if column == 0:
-            entry = item.data(0, Qt.ItemDataRole.UserRole)
-            self._decisions[entry.path] = item.checkState(0) == Qt.CheckState.Checked
-            self._update_count()
-
-    def _select_all(self, checked: bool) -> None:
-        self.tree.blockSignals(True)
-        for item in self._items():
-            entry = item.data(0, Qt.ItemDataRole.UserRole)
-            wanted = checked and entry.level is Level.OK
-            self._decisions[entry.path] = wanted
-            item.setCheckState(0, Qt.CheckState.Checked if wanted else Qt.CheckState.Unchecked)
-        self.tree.blockSignals(False)
-        self._update_count()
-
     def _update_count(self) -> None:
-        chosen = self.selected()
+        chosen = self.tree.selected()
         self.count.setText(f"{len(chosen):,} of {self.tree.topLevelItemCount():,} files selected, "
                            f"{format_size(sum(f.size for f in chosen))}")
         self.tabs.setTabText(0, f"Files ({len(chosen):,})")
@@ -501,7 +364,7 @@ class PublishDialog(QDialog):
         return gitignore, readme
 
     def _files_problem(self) -> str:
-        chosen = self.selected()
+        chosen = self.tree.selected()
         if not chosen and not self.prepared.head:
             return "Select at least one file."
         if (chosen or any(self._new_texts())) and not self.message.text().strip():
@@ -511,7 +374,7 @@ class PublishDialog(QDialog):
     # --- Step 3 ---------------------------------------------------------------------------
 
     def _fill_review(self) -> None:
-        prepared, destination, chosen = self.prepared, self.destination(), self.selected()
+        prepared, destination, chosen = self.prepared, self.destination(), self.tree.selected()
         gitignore, readme = self._new_texts()
         written = [name for name, text in ((".gitignore", gitignore), ("README.md", readme)) if text is not None]
         author = f"{prepared.author_name or self.account.login} " \
@@ -563,7 +426,7 @@ class PublishDialog(QDialog):
 
     def _publish(self) -> None:
         gitignore, readme = self._new_texts()
-        approval = Approval(self.destination(), {f.path for f in self.selected()}, self.message.text(),
+        approval = Approval(self.destination(), {f.path for f in self.tree.selected()}, self.message.text(),
                             gitignore, readme)
         prepared, account, client, options = self.prepared, self.account, self.client, self._options
         self._run(lambda inventory, report, cancelled: inventory.publish(

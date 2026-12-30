@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0 - Synchronization
+
+- Synchronize a published project: review what goes up and what comes down, then commit, merge and
+  upload in one step. Nothing is ever forced, and unfinished work is never overwritten.
+- Conflicts are explained per file. Keep your version, take the one from GitHub, or combine both in
+  an editor. Your files and GitHub stay as they are until every file is decided.
+- Optional scheduled synchronization, from every 15 minutes to daily, and automatic synchronization
+  after changes. Both are off until you approve them per project, and stop for possible secrets,
+  large files, conflicts, mass deletions, and changes of repository, visibility or branch.
+- New Synchronization page with commit history and past synchronizations.
+- "Check GitHub for changes" refreshes the status of all connected projects.
+- New status: Synchronization failed.
+
 ## 1.1.1
 
 - Fixed: "Git is not installed" stayed until RepoBridge was restarted when Git was installed while

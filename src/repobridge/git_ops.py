@@ -100,7 +100,8 @@ def _stop(process: subprocess.Popen) -> None:
 def run_bytes(path: str, *args: str, config: tuple[str, ...] = (), env: dict[str, str] | None = None,
               stdin: bytes = b"", timeout: float = TIMEOUT_SECONDS,
               cancelled: Callable[[], bool] = lambda: False,
-              on_message: Callable[[str], None] | None = None) -> bytes:
+              on_message: Callable[[str], None] | None = None,
+              accepted: tuple[int, ...] = (0,)) -> bytes:
     """Run Git and return its output. Network access is off unless ``env`` allows a protocol."""
     executable = git_executable()
     if not executable:
@@ -142,7 +143,7 @@ def run_bytes(path: str, *args: str, config: tuple[str, ...] = (), env: dict[str
                     process.wait()
                     raise GitError(f"Git did not answer within {timeout:.0f} seconds") from None
         reader.join(5)
-        if process.returncode:
+        if process.returncode not in accepted:
             message = "\n".join(messages).strip()
             if "dubious ownership" in message:
                 raise GitError("Git refuses this folder because another user account owns it", message)
@@ -242,6 +243,13 @@ def local_config(root: str) -> list[tuple[str, str]]:
             key, _, value = item.partition("\n")
             entries.append((key, value))
     return entries
+
+
+def pending_paths(path: str) -> list[str]:
+    """Changed and new files, relative to the repository."""
+    output = run(path, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=normal",
+                 "--ignore-submodules=dirty")
+    return [entry[3:] for entry in output.split("\0") if entry]
 
 
 def pick_remote(config: list[tuple[str, str]], branch: str) -> str:

@@ -35,7 +35,7 @@ FALLBACK_BRANCH = "main"
 _UNSAFE_CONFIG = re.compile(
     r"^(core\.(sshcommand|gitproxy|worktree|editor|askpass|alternaterefscommand)|gpg\..*|filter\..*\.(clean|smudge|process)"
     r"|http\..*(sslverify|sslcainfo|sslcapath|proxy|extraheader|cookiefile|curloptresolve|sslcert|sslkey)"
-    r"|url\..*|remote\..*\.(vcs|proxy|receivepack|uploadpack))$", re.IGNORECASE)
+    r"|url\..*|merge\..*\.driver|remote\..*\.(vcs|proxy|receivepack|uploadpack))$", re.IGNORECASE)
 
 
 class PublishError(AppError):
@@ -145,13 +145,20 @@ def _entry(root: str, path: str, change: str) -> FileEntry:
     return FileEntry(path, size, change, safety.check(path, size, _content(root, path, size)), signature)
 
 
-def _outgoing_findings(root: str, cancelled: Cancelling = lambda: False,
-                       report: Report = lambda _m, _p: None) -> list[tuple[str, Finding]]:
-    """Check every file version in the history of HEAD, because a push uploads all of them."""
+def outgoing_findings(root: str, cancelled: Cancelling = lambda: False,
+                      report: Report = lambda _m, _p: None, tip: str = "HEAD",
+                      published: str = "") -> list[tuple[str, Finding]]:
+    """Check every file version in the history of ``tip``, because a push uploads all of them.
+
+    History that is already on GitHub, reachable from ``published``, is left aside.
+    """
     blobs: dict[str, str] = {}
-    for line in run(root, "rev-list", "--objects", "HEAD", timeout=600, cancelled=cancelled).splitlines():
+    wanted = (tip, "--not", published) if published else (tip,)
+    for line in run(root, "rev-list", "--objects", *wanted, timeout=600, cancelled=cancelled).splitlines():
         sha, _, path = line.partition(" ")
         blobs.setdefault(sha, path)
+    if not blobs:
+        return []  # Everything is on GitHub already
     listing = run(root, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)",
                   stdin="\n".join(blobs).encode() + b"\n", timeout=600, cancelled=cancelled)
     sizes = {}
@@ -167,8 +174,9 @@ def _outgoing_findings(root: str, cancelled: Cancelling = lambda: False,
             found[path] = finding
 
     # Names in the current version, since identical content is listed under one name only.
-    for path in _nul_list(run(root, "ls-tree", "-r", "-z", "--name-only", "HEAD", timeout=120)):
-        add(path, safety.check_name(path))
+    if not published:
+        for path in _nul_list(run(root, "ls-tree", "-r", "-z", "--name-only", tip, timeout=120)):
+            add(path, safety.check_name(path))
     batch: list[str] = []
     pending, done = 0, 0
     for sha, size in sizes.items():
@@ -209,7 +217,7 @@ def _config_value(path: str, key: str) -> str:
         return ""
 
 
-def _inspect_repository(result: Preparation, root: str) -> None:
+def inspect_repository(result: Preparation, root: str) -> None:
     result.is_repo = True
     if os.path.normcase(os.path.realpath(root)) != os.path.normcase(os.path.realpath(result.project.path)):
         result.problems.append(f"This folder is part of a larger repository at {root}. Publish that project "
@@ -245,8 +253,11 @@ def _inspect_repository(result: Preparation, root: str) -> None:
 
 
 def prepare(project: Project, gitignore: str | None = None, report: Report = lambda _m, _p: None,
-            cancelled: Cancelling = lambda: False) -> Preparation:
-    """Collect what would be published. ``gitignore`` is a proposed text to take into account."""
+            cancelled: Cancelling = lambda: False, published: str = "") -> Preparation:
+    """Collect what would be published. ``gitignore`` is a proposed text to take into account.
+
+    ``published`` names a commit that is already on GitHub, so its history needs no check.
+    """
     path = project.path
     result = Preparation(project)
     if not os.path.isdir(path):
@@ -259,7 +270,7 @@ def prepare(project: Project, gitignore: str | None = None, report: Report = lam
         result.gitignore = Path(path, ".gitignore").read_text("utf-8", "replace")
     root = git_ops.find_root(path)
     if root:
-        _inspect_repository(result, root)
+        inspect_repository(result, root)
         if result.problems:
             return result
     if gitignore is None:
@@ -306,7 +317,7 @@ def prepare(project: Project, gitignore: str | None = None, report: Report = lam
         result.problems.append("This project uses Git LFS, which RepoBridge does not support yet.")
     if result.head:
         report("Checking the history for secrets", -1)
-        result.history = _outgoing_findings(path, cancelled, report)
+        result.history = outgoing_findings(path, cancelled, report, published=published)
         blocked = [f"{name} ({finding.reason})" for name, finding in result.history
                    if finding.level is Level.BLOCK]
         if blocked:
@@ -341,7 +352,7 @@ def _with_paths(root: str, paths: Iterable[str], *args: str, **options) -> str:
                **options)
 
 
-class _Publisher:
+class Publisher:
     def __init__(self, prepared: Preparation, approval: Approval, account: Account, client: GitHubClient,
                  report: Report, cancelled: Cancelling, url_for: Callable[[str], str], protocol: str):
         self.prepared, self.approval, self.account, self.client = prepared, approval, account, client
@@ -524,7 +535,7 @@ class _Publisher:
                 raise PublishError(f"The commit contains files you did not select: {sorted(surplus)[0]}.")
         accepted = {name for name, _ in self.prepared.history} \
             | {f.path for f in self.prepared.files if f.path in self.approval.selected and f.finding}
-        for name, finding in _outgoing_findings(self.root, self.cancelled, self.report):
+        for name, finding in outgoing_findings(self.root, self.cancelled, self.report):
             if finding.level is Level.BLOCK or name not in accepted:
                 raise PublishError(f"{name} looks sensitive: {finding.reason}. Nothing was uploaded.")
 
@@ -560,17 +571,11 @@ class _Publisher:
                 size = f" ({match[3]})" if match[3] else ""
                 self.report("Compressing" if match[1] == "Compressing" else f"Uploading{size}", int(match[2]))
 
-        config = (f"url.{url}.insteadOf={url}", f"url.{url}.pushInsteadOf={url}", "credential.helper=",
-                  "http.sslVerify=true", "push.pushOption=")
-        if run(self.root, "ls-remote", "--get-url", url, config=config).strip() != url:
-            raise PublishError("Your Git settings send this address somewhere else (url.insteadOf). "
-                               "Nothing was uploaded.")
+        network = network_options(self.root, url, self.account.token, self.protocol)
         try:
             run(self.root, "push", "--progress", "--no-follow-tags", "--no-signed", "--no-verify",
                 "--recurse-submodules=no", url, f"{sha}:{ref}", timeout=PUSH_SECONDS,
-                cancelled=self.cancelled, on_message=on_message, config=config,
-                env={"GIT_ALLOW_PROTOCOL": self.protocol, "GIT_ASKPASS": "", "SSH_ASKPASS": "",
-                     **token_environment(self.account.token, url)})
+                cancelled=self.cancelled, on_message=on_message, **network)
         except Cancelled:
             if self.arrived(repository, sha):
                 self.track(sha)  # It was already complete when the user pressed Cancel
@@ -599,6 +604,17 @@ class _Publisher:
         run(self.root, "update-ref", f"refs/remotes/{self.remote}/{self.branch}", sha)
         run(self.root, "config", f"branch.{self.branch}.remote", self.remote)
         run(self.root, "config", f"branch.{self.branch}.merge", f"refs/heads/{self.branch}")
+
+
+def network_options(root: str, url: str, token: str, protocol: str) -> dict:
+    """Options for ``run`` that let Git talk to this one address, signed in with ``token``."""
+    config = (f"url.{url}.insteadOf={url}", f"url.{url}.pushInsteadOf={url}", "credential.helper=",
+              "http.sslVerify=true", "push.pushOption=")
+    if run(root, "ls-remote", "--get-url", url, config=config).strip() != url:
+        raise PublishError("Your Git settings send this address somewhere else (url.insteadOf). "
+                           "Nothing was transferred.")
+    return {"config": config, "env": {"GIT_ALLOW_PROTOCOL": protocol, "GIT_ASKPASS": "", "SSH_ASKPASS": "",
+                                      **token_environment(token, url)}}
 
 
 def token_environment(token: str, url: str) -> dict[str, str]:
@@ -637,18 +653,22 @@ def explain_push(error: GitError, token: str) -> str:
     return "The upload failed. Git said:\n" + (detail.replace(token, "***") if token else detail)
 
 
+def explained(error: AppError, done: list[str]) -> AppError:
+    """Add to a failure which steps had already been completed."""
+    text = str(error)
+    if done:
+        text += "\n\nCompleted before this: RepoBridge " + ", ".join(done) + "."
+    elif isinstance(error, Cancelled):
+        text += ". Nothing was changed."
+    return (Cancelled if isinstance(error, Cancelled) else PublishError)(text)
+
+
 def publish(prepared: Preparation, approval: Approval, account: Account, client: GitHubClient,
             report: Report = lambda _m, _p: None, cancelled: Cancelling = lambda: False,
             url_for: Callable[[str], str] = github_url, protocol: str = "https") -> PublishResult:
     """Publish what was approved. On failure, say which steps had already been completed."""
-    publisher = _Publisher(prepared, approval, account, client, report, cancelled, url_for, protocol)
+    publisher = Publisher(prepared, approval, account, client, report, cancelled, url_for, protocol)
     try:
         return publisher.run()
     except AppError as error:
-        text = str(error)
-        if publisher.done:
-            text += "\n\nCompleted before this: RepoBridge " + ", ".join(publisher.done) + "."
-        elif isinstance(error, Cancelled):
-            text += ". Nothing was changed."
-        kind = Cancelled if isinstance(error, Cancelled) else PublishError
-        raise kind(text) from None
+        raise explained(error, publisher.done) from None
