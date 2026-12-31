@@ -51,6 +51,8 @@ class Project:
     source: str = "scan"  # "scan" or "manual"
     missing: bool = False
     ignored: bool = False
+    favorite: bool = False
+    archived: bool = False  # Kept, but out of the way
     sync_error: str = ""  # Why the last synchronization did not succeed
     first_seen: float = 0.0
     last_scanned: float = 0.0
@@ -109,6 +111,13 @@ class Draft:
     outcome: str = ""  # What the user did with it
     timestamp: float = 0.0
     id: int = 0
+
+
+@dataclass
+class Collection:
+    id: int
+    name: str
+    keys: set[str] = field(default_factory=set)
 
 
 @dataclass

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt
 
 from ..models import Project, Status
@@ -15,6 +17,15 @@ ANY = "All statuses"
 ON_GITHUB = "On GitHub"
 UNCOMMITTED = "Uncommitted changes"
 STATUS_FILTERS = (ANY, ON_GITHUB, UNCOMMITTED, *(status.value for status in Status))
+
+
+ACTIVE, FAVORITES, ARCHIVED, EVERYTHING = "Active projects", "Favorites", "Archived", "Everything"
+GROUPS: dict[str, Callable[[Project], bool]] = {
+    ACTIVE: lambda p: not p.archived,
+    FAVORITES: lambda p: p.favorite and not p.archived,
+    ARCHIVED: lambda p: p.archived,
+    EVERYTHING: lambda p: True,
+}
 
 
 def matches_status(project: Project, choice: str) -> bool:
@@ -70,7 +81,8 @@ class ProjectTable(QAbstractTableModel):
 
     @staticmethod
     def _text(project: Project, column: int) -> str:
-        return (project.name, project.kind, project.language, project.framework, project.status.value,
+        name = f"★ {project.name}" if project.favorite else project.name
+        return (name, project.kind, project.language, project.framework, project.status.value,
                 project.git.branch, format_age(project.last_modified), format_size(project.size_bytes),
                 project.path)[column]
 
@@ -80,6 +92,8 @@ class ProjectTable(QAbstractTableModel):
             return project.last_modified or 0.0
         if column == SIZE:
             return project.size_bytes
+        if column == NAME:
+            return project.name.casefold()
         return self._text(project, column).casefold()
 
 
@@ -88,14 +102,19 @@ class ProjectFilter(QSortFilterProxyModel):
         super().__init__(parent)
         self._words: list[str] = []
         self._language, self._status = "", ANY
+        self._group = GROUPS[ACTIVE]
 
-    def set_filter(self, text: str, language: str, status: str) -> None:
+    def set_filter(self, text: str, language: str, status: str,
+                   group: Callable[[Project], bool]) -> None:
         self.beginResetModel()
         self._words, self._language, self._status = text.casefold().split(), language, status
+        self._group = group
         self.endResetModel()
 
     def filterAcceptsRow(self, row, _parent) -> bool:  # noqa: N802
         project = self.sourceModel().projects[row]
+        if not self._group(project):
+            return False
         if self._language and project.language != self._language:
             return False
         if not matches_status(project, self._status):

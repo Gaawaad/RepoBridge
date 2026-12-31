@@ -13,12 +13,14 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QProgressBar,
     QStackedWidget,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from ..models import Publication
 from . import theme
+from .repositories import RepositoriesTab
 from .widgets import EmptyState, button, card, format_date, label, page_layout, plain_tooltip
 
 TOKEN_PAGE = "https://github.com/settings/tokens/new?scopes=repo,workflow&description=RepoBridge"
@@ -67,7 +69,8 @@ class GitHubPage(QWidget):
 
     def __init__(self):
         super().__init__()
-        layout, _ = page_layout(self, "GitHub", "Publish projects from their details in All Projects.")
+        layout, _ = page_layout(self, "GitHub",
+                                "Copy your repositories to this computer, or publish projects from All Projects.")
         frame, body = card()
         self.state = label("", "heading")
         self.note = label("", "muted", wrap=True)
@@ -89,7 +92,8 @@ class GitHubPage(QWidget):
         body.addLayout(row)
         layout.addWidget(frame)
 
-        layout.addWidget(label("Publishing history", "heading"))
+        self.repositories = RepositoriesTab()
+        self.tabs = QTabWidget()
         self._stack = QStackedWidget()
         self._stack.addWidget(EmptyState("Nothing published yet",
                                          "Open a project in All Projects and choose Publish to GitHub."))
@@ -98,8 +102,10 @@ class GitHubPage(QWidget):
         self.history.itemActivated.connect(
             lambda item: QDesktopServices.openUrl(QUrl(item.data(Qt.ItemDataRole.UserRole))))
         self._stack.addWidget(self.history)
-        layout.addWidget(self._stack, 1)
-        self._login = ""
+        self.tabs.addTab(self.repositories, "Your repositories")
+        self.tabs.addTab(self._stack, "Publishing history")
+        layout.addWidget(self.tabs, 1)
+        self._login = self._note = ""
         self.set_busy(False)
 
     def _ask_token(self) -> None:
@@ -113,23 +119,23 @@ class GitHubPage(QWidget):
     def show_account(self, login: str, note: str = "") -> None:
         self._login = login
         self.state.setText(f"Connected as {login}" if login else "Not connected")
-        self.note.setText(note or (
+        self._note = note or (
             "Git keeps your sign-in. RepoBridge stores only your user name." if login else
             "Signing in opens your browser through Git for Windows. RepoBridge never sees your password, and it "
-            "publishes nothing until you approve it."))
+            "publishes nothing until you approve it.")
         self.sign_out_git.setChecked(False)
         self.set_busy(False)
 
     def set_busy(self, busy: bool, message: str = "") -> None:
         connected = bool(self._login)
+        self.repositories.set_busy(busy)
         self.bar.setVisible(busy)
         self.cancel.setVisible(busy)
         self.sign_in.setVisible(not busy and not connected)
         self.use_token.setVisible(not busy and not connected)
         self.disconnect_button.setVisible(not busy and connected)
         self.sign_out_git.setVisible(not busy and connected)
-        if busy:
-            self.note.setText(message)
+        self.note.setText(message if busy else self._note)
 
     def update_data(self, publications: list[Publication]) -> None:
         self._stack.setCurrentIndex(1 if publications else 0)

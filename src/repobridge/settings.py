@@ -37,6 +37,15 @@ class Settings:
         self._db.set_setting("github_login", login)
 
     @property
+    def clone_folder(self) -> str:
+        """Where the last repository was cloned to."""
+        return self._db.get_setting("clone_folder", "")
+
+    @clone_folder.setter
+    def clone_folder(self, folder: str) -> None:
+        self._db.set_setting("clone_folder", folder)
+
+    @property
     def ai_provider(self) -> str:
         """Empty while the assistant is off, which is the default."""
         return self._db.get_setting("ai_provider", "")

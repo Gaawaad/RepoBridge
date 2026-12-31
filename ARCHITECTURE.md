@@ -30,6 +30,10 @@ src/repobridge/
   templates.py          Suggested .gitignore and README.md
   publishing.py         Prepares, checks and performs a publication
   syncing.py            Fetches, plans, merges and uploads; conflicts; commit history
+  cloning.py            Copies a repository from GitHub to this computer
+  storage.py            Measures own files, Git history and generated folders
+  duplicates.py         Finds projects that exist more than once
+  exporting.py          Project list as CSV or JSON
   scheduling.py         Decides when a project is due (no clock, no I/O beyond file dates)
   ai/
     providers.py        Groq, Gemini and NVIDIA (OpenAI-style) and Ollama (its own API)
@@ -118,6 +122,21 @@ and opening a window cancels the background work.
    changed since the user saw it.
 
 Keys are sent to the chosen provider's address only. Redirects are not followed.
+
+## Cloning
+
+The copy is made in a temporary folder next to the destination and renamed at the end. The rename is the
+only step that creates the destination, so a failure or a cancellation leaves nothing behind. Git runs
+outside the chosen folder with the same protections as an upload: one signed-in address, no hooks, no
+submodules, and Git LFS files stay as pointers. The address is stored without credentials.
+
+## Duplicates
+
+Identical content is only checked for projects with the same number of files and the same size, by hashing
+their own files. Above 300 MB names and sizes have to do. Files that exist only in the cloud are not
+downloaded for this, and a project with a file that cannot be read never counts as identical. Shared GitHub
+repositories and shared first commits count for whole repositories only, not for parts of one. Results are
+not stored.
 
 ## Rules worth knowing
 

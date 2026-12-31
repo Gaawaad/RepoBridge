@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -27,7 +28,7 @@ from PySide6.QtWidgets import (
 
 from ..discovery.scanner import DEFAULT_EXCLUDES
 from ..inventory import ScanSummary
-from ..models import Activity, Project, Status
+from ..models import Activity, Collection, Project, Status
 from ..paths import development_folders
 from ..settings import Settings
 from . import table, theme
@@ -110,6 +111,7 @@ class DashboardPage(QWidget):
 
     def update_data(self, projects: list[Project], activity: list[Activity]) -> None:
         self._stack.setCurrentIndex(1 if projects else 0)
+        projects = [p for p in projects if not p.archived]
         for choice, value in self.values.items():
             value.setText(str(sum(table.matches_status(p, choice) for p in projects)))
         self.recent.clear()
@@ -297,10 +299,22 @@ class DiscoverPage(QWidget):
 
 class ProjectsPage(QWidget):
     discover_requested = Signal()
+    export_requested = Signal(list, str)  # projects, file
+    collection_requested = Signal(str, int)  # "new", "rename" or "delete"; collection
 
     def __init__(self):
         super().__init__()
-        layout, _ = page_layout(self, "All Projects")
+        layout, header = page_layout(self, "All Projects")
+        self.collection_menu = QMenu(self)
+        self.collection_button = button("Collection", lambda: None)
+        self.collection_button.setMenu(self.collection_menu)
+        for text, what in (("New collection…", "new"), ("Rename…", "rename"), ("Delete…", "delete")):
+            self.collection_menu.addAction(text, lambda w=what: self.collection_requested.emit(
+                w, self.group.currentData() if isinstance(self.group.currentData(), int) else 0))
+        self.export_button = button("Export…", self._ask_export)
+        self.export_button.setToolTip("Save the projects shown in the list as a CSV or JSON file")
+        header.addWidget(self.collection_button, 0, Qt.AlignmentFlag.AlignTop)
+        header.addWidget(self.export_button, 0, Qt.AlignmentFlag.AlignTop)
         self._stack = QStackedWidget()
         layout.addWidget(self._stack, 1)
         self._stack.addWidget(EmptyState(
@@ -314,14 +328,22 @@ class ProjectsPage(QWidget):
         filters = QHBoxLayout()
         self.search = QLineEdit(placeholderText="Search name, path, language, framework or repository")
         self.search.setClearButtonEnabled(True)
+        self.search.setMinimumWidth(140)
+        self.group = QComboBox()
+        self.group.setAccessibleName("Group of projects")
+        self.group.setMinimumWidth(150)
+        self.group.setMaximumWidth(220)
+        for name in table.GROUPS:
+            self.group.addItem(name, name)
         self.language = QComboBox()
         self.language.setAccessibleName("Language filter")
-        self.language.setMinimumWidth(150)
+        self.language.setMinimumWidth(130)
         self.status = QComboBox()
         self.status.setAccessibleName("Status filter")
         self.status.addItems(table.STATUS_FILTERS)
-        self.status.setMinimumWidth(180)
+        self.status.setMinimumWidth(150)
         self.count = label("", "muted")
+        filters.addWidget(self.group)
         filters.addWidget(self.search, 1)
         filters.addWidget(self.language)
         filters.addWidget(self.status)
@@ -355,7 +377,8 @@ class ProjectsPage(QWidget):
         self.details = DetailsPanel()
         self._results = QStackedWidget()
         self._results.addWidget(self.view)
-        self._results.addWidget(EmptyState("Nothing matches", "Try a shorter search or clear the filters.",
+        self._results.addWidget(EmptyState("Nothing matches",
+                                           "Try a shorter search, another group, or clear the filters.",
                                            "Clear filters", self.clear_filters))
         splitter = QSplitter()
         splitter.addWidget(self._results)
@@ -367,13 +390,27 @@ class ProjectsPage(QWidget):
         self._stack.addWidget(content)
 
         self.search.textChanged.connect(self._apply)
+        self.group.currentIndexChanged.connect(self._apply)
         self.language.currentIndexChanged.connect(self._apply)
         self.status.currentIndexChanged.connect(self._apply)
         self.view.selectionModel().selectionChanged.connect(self._on_selected)
         self.view.doubleClicked.connect(lambda _: self.details._open_folder())
 
-    def update_data(self, projects: list[Project]) -> None:
+    def update_data(self, projects: list[Project], collections: list[Collection]) -> None:
         self._stack.setCurrentIndex(1 if projects else 0)
+        self.export_button.setEnabled(bool(projects))
+        self.collection_button.setEnabled(bool(projects))
+        self.details.collections = collections
+        group = self.group.currentData()
+        self.group.blockSignals(True)
+        while self.group.count() > len(table.GROUPS):
+            self.group.removeItem(self.group.count() - 1)
+        if collections:
+            self.group.insertSeparator(self.group.count())
+        for collection in collections:
+            self.group.addItem(collection.name, collection.id)
+        self.group.setCurrentIndex(max(0, self.group.findData(group)))
+        self.group.blockSignals(False)
         selected = self.details.project.key if self.details.project else ""
         language = self.language.currentData() or ""
         self.language.blockSignals(True)
@@ -389,14 +426,35 @@ class ProjectsPage(QWidget):
 
     def _apply(self) -> None:
         selected = self.details.project.key if self.details.project else ""
+        choice = self.group.currentData()
+        chosen = next((c for c in self.details.collections if c.id == choice), None)
+        accepts = (lambda p: p.key in chosen.keys) if chosen else table.GROUPS.get(choice, table.GROUPS[table.ACTIVE])
+        for action in self.collection_menu.actions()[1:]:
+            action.setEnabled(chosen is not None)
         self.proxy.set_filter(self.search.text(), self.language.currentData() or "",
-                              self.status.currentText())
-        shown, total = self.proxy.rowCount(), self.model.rowCount()
+                              self.status.currentText(), accepts)
+        shown, total = self.proxy.rowCount(), sum(map(accepts, self.model.projects))
         self.count.setText(f"{shown} of {total}")
         self._results.setCurrentIndex(0 if shown else 1)
         self._select(selected)
 
+    def shown(self) -> list[Project]:
+        """In the order of the list."""
+        return [self.model.projects[self.proxy.mapToSource(self.proxy.index(row, 0)).row()]
+                for row in range(self.proxy.rowCount())]
+
+    def _ask_export(self) -> None:
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        path, kind = QFileDialog.getSaveFileName(
+            self, f"Export {self.proxy.rowCount()} projects", os.path.join(folder, "projects.csv"),
+            "Spreadsheet (*.csv);;JSON (*.json)")
+        if path:
+            if not path.lower().endswith((".csv", ".json")):
+                path += ".json" if "json" in kind else ".csv"
+            self.export_requested.emit(self.shown(), path)
+
     def clear_filters(self) -> None:
+        self.group.setCurrentIndex(0)
         self.search.clear()
         self.language.setCurrentIndex(0)
         self.status.setCurrentIndex(0)
@@ -407,6 +465,8 @@ class ProjectsPage(QWidget):
 
     def show_project(self, key: str) -> None:
         self.clear_filters()
+        if any(p.key == key and p.archived for p in self.model.projects):
+            self.group.setCurrentText(table.ARCHIVED)
         self._select(key)
 
     def _select(self, key: str) -> None:

@@ -34,6 +34,9 @@ class Repository:
     archived: bool = False
     default_branch: str = "main"
     description: str = ""
+    pushed_at: str = ""  # ISO 8601, UTC
+    size_kb: int = 0
+    fork: bool = False
 
     @property
     def visibility(self) -> str:
@@ -81,8 +84,11 @@ class GitHubClient:
 
     def repositories(self) -> list[Repository]:
         """Repositories the user can push to, most recently pushed first."""
-        found = [self._repository(item) for item in self._pages("/user/repos?sort=pushed")]
-        return [repo for repo in found if repo.can_push and not repo.archived]
+        return [repo for repo in self.all_repositories() if repo.can_push and not repo.archived]
+
+    def all_repositories(self) -> list[Repository]:
+        """Everything the user can see as owner, collaborator or member, most recently pushed first."""
+        return [self._repository(item) for item in self._pages("/user/repos?sort=pushed")]
 
     def repository(self, slug: str) -> Repository:
         return self._repository(self._call("GET", f"/repos/{self._quote(slug)}"))
@@ -129,7 +135,8 @@ class GitHubClient:
     def _repository(item: dict) -> Repository:
         return Repository(item["full_name"], bool(item["private"]),
                           bool((item.get("permissions") or {}).get("push")), bool(item.get("archived")),
-                          item.get("default_branch") or "main", item.get("description") or "")
+                          item.get("default_branch") or "main", item.get("description") or "",
+                          item.get("pushed_at") or "", int(item.get("size") or 0), bool(item.get("fork")))
 
     def _pages(self, path: str) -> list[dict]:
         items: list[dict] = []

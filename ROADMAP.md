@@ -6,8 +6,8 @@
 | 1.1 | GitHub publishing: sign-in, create repository, file review, first push | Built |
 | 1.2 | Synchronization: change detection, manual and scheduled sync, history, conflicts | Built |
 | 2.0 | AI assistant: Groq, Gemini, NVIDIA, Ollama, with review before use | Built |
-| 2.1 | Collections, favorites, archive, duplicate copies, import, clone, storage, export | Next |
-| 3.0 | Windows installer, tray, startup, themes, updates, settings backup, Linux and macOS | Planned |
+| 2.1 | Collections, favorites, archive, duplicate copies, import, clone, storage, export | Built |
+| 3.0 | Windows installer, tray, startup, themes, updates, settings backup, Linux and macOS | Next |
 
 ## Version 1.0 acceptance criteria
 
@@ -64,6 +64,21 @@
 6. Every answer can be edited, and changes nothing until the user approves it. Replacing a file asks
    first and keeps the old version.
 7. Requests run off the UI thread, can be cancelled, and failures are explained.
+
+## Version 2.1 acceptance criteria
+
+1. Projects can be marked as favorites and put into any number of named collections. The list can show
+   one group at a time.
+2. Archived projects leave the normal list, the dashboard and unattended synchronization. Nothing on
+   disk changes, and they can be taken out of the archive.
+3. Duplicates are found by content, GitHub repository, Git history or name, and each group says why.
+4. The user's GitHub repositories are listed with visibility, size and last push, and whether they are
+   on this computer.
+5. A repository can be cloned from that list or by address, with progress and cancellation. An existing
+   folder is never touched, a failed clone leaves nothing behind, and no credential is stored in the copy.
+6. The storage page splits each project into own files, Git history and generated folders.
+7. The projects shown in the list can be exported as CSV or JSON.
+8. RepoBridge never deletes a project's files.
 
 ## Rules that apply to every later version
 

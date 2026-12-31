@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from .errors import AppError
-from .models import Activity, Draft, GitInfo, Project, Publication, SyncRule, SyncRun
+from .models import Activity, Collection, Draft, GitInfo, Project, Publication, SyncRule, SyncRun
+from .storage import Usage
 
 ACTIVITY_LIMIT = 1000
 
@@ -101,6 +102,28 @@ MIGRATIONS = (
         timestamp   REAL NOT NULL
     );
     """,
+    """
+    ALTER TABLE projects ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE projects ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE collections (
+        id   INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE
+    );
+    CREATE TABLE collection_projects (
+        collection_id INTEGER NOT NULL,
+        project_key   TEXT NOT NULL,
+        PRIMARY KEY (collection_id, project_key)
+    );
+    CREATE TABLE storage_usage (
+        project_key TEXT PRIMARY KEY,
+        source      INTEGER NOT NULL,
+        git         INTEGER NOT NULL,
+        generated   INTEGER NOT NULL,
+        folders     TEXT NOT NULL,
+        unreadable  INTEGER NOT NULL,
+        measured    REAL NOT NULL
+    );
+    """,
 )
 
 
@@ -178,7 +201,8 @@ class Database:
         values["markers"] = json.loads(values["markers"])
         values["technologies"] = json.loads(values["technologies"])
         values["git"] = GitInfo(**json.loads(values["git"]))
-        values["missing"], values["ignored"] = bool(values["missing"]), bool(values["ignored"])
+        for flag in ("missing", "ignored", "favorite", "archived"):
+            values[flag] = bool(values[flag])
         return Project(**values)
 
     def upsert(self, project: Project) -> bool:
@@ -219,7 +243,63 @@ class Database:
 
     def delete(self, key: str) -> None:
         self._db.execute("DELETE FROM projects WHERE key = ?", (key,))
-        self._db.execute("DELETE FROM sync_rules WHERE project_key = ?", (key,))
+        for table in ("sync_rules", "collection_projects", "storage_usage"):
+            self._db.execute(f"DELETE FROM {table} WHERE project_key = ?", (key,))
+
+    def set_favorite(self, key: str, favorite: bool) -> None:
+        self._db.execute("UPDATE projects SET favorite = ? WHERE key = ?", (int(favorite), key))
+
+    def set_archived(self, key: str, archived: bool) -> None:
+        self._db.execute("UPDATE projects SET archived = ? WHERE key = ?", (int(archived), key))
+
+    # --- Collections ----------------------------------------------------------------------
+
+    def collections(self) -> list[Collection]:
+        found = {row["id"]: Collection(row["id"], row["name"])
+                 for row in self._db.execute("SELECT * FROM collections ORDER BY name COLLATE NOCASE")}
+        for row in self._db.execute("SELECT * FROM collection_projects"):
+            if row["collection_id"] in found:
+                found[row["collection_id"]].keys.add(row["project_key"])
+        return list(found.values())
+
+    def save_collection(self, name: str, collection_id: int | None = None) -> int:
+        """Create or rename."""
+        name = " ".join(name.split())[:60]
+        if not name:
+            raise DatabaseError("Enter a name for the collection.")
+        try:
+            if collection_id is None:
+                return self._db.execute("INSERT INTO collections (name) VALUES (?)", (name,)).lastrowid
+            self._db.execute("UPDATE collections SET name = ? WHERE id = ?", (name, collection_id))
+            return collection_id
+        except sqlite3.IntegrityError:
+            raise DatabaseError(f"There is already a collection named {name}.") from None
+
+    def delete_collection(self, collection_id: int) -> None:
+        with self.transaction():
+            self._db.execute("DELETE FROM collection_projects WHERE collection_id = ?", (collection_id,))
+            self._db.execute("DELETE FROM collections WHERE id = ?", (collection_id,))
+
+    def set_in_collection(self, collection_id: int, key: str, member: bool) -> None:
+        if member:
+            self._db.execute("INSERT OR IGNORE INTO collection_projects VALUES (?, ?)", (collection_id, key))
+        else:
+            self._db.execute("DELETE FROM collection_projects WHERE collection_id = ? AND project_key = ?",
+                             (collection_id, key))
+
+    # --- Storage --------------------------------------------------------------------------
+
+    def save_usage(self, key: str, usage: Usage) -> None:
+        self._db.execute(
+            "INSERT OR REPLACE INTO storage_usage VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (key, usage.source, usage.git, usage.generated, json.dumps(usage.folders), usage.unreadable,
+             usage.measured or time.time()))
+
+    def usage(self) -> dict[str, Usage]:
+        return {row["project_key"]: Usage(row["source"], row["git"], row["generated"],
+                                          [(name, size) for name, size in json.loads(row["folders"])],
+                                          row["unreadable"], row["measured"])
+                for row in self._db.execute("SELECT * FROM storage_usage")}
 
     # --- Publications ---------------------------------------------------------------------
 

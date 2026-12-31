@@ -162,7 +162,8 @@ def test_register_hide_and_restore(qtbot, open_window, tree):
     window.discover.register_requested.emit(str(root / "notes"))
     qtbot.waitUntil(lambda: window.worker is None, timeout=20_000)
     assert rows(window) == ["notes"]
-    window.projects.details._hide.click()
+    window.projects.details.fill_menu()
+    next(a for a in window.projects.details.menu.actions() if a.text() == "Hide").trigger()
     assert window.projects.model.rowCount() == 0
     window.settings.hidden.item(0).setSelected(True)
     window.settings._restore.click()

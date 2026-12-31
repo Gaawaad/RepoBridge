@@ -7,9 +7,9 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QMenu, QScrollArea, QVBoxLayout, QWidget
 
-from ..models import Project, Publication, Status
+from ..models import Collection, Project, Publication, Status
 from . import theme
 from .widgets import (
     button,
@@ -57,11 +57,16 @@ class DetailsPanel(QWidget):
     hide_requested = Signal(str)
     publish_requested = Signal(str)
     sync_requested = Signal(str)
+    favorite_requested = Signal(str, bool)
+    archive_requested = Signal(str, bool)
+    collection_requested = Signal(int, str, bool)  # collection, project, member
+    new_collection_requested = Signal(str)
 
     def __init__(self):
         super().__init__()
         self.project: Project | None = None
         self.last_publication: Callable[[str], Publication | None] = lambda _key: None
+        self.collections: list[Collection] = []
         self.setMinimumWidth(300)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -76,17 +81,21 @@ class DetailsPanel(QWidget):
         scroll.setWidget(content)
         layout.addWidget(scroll)
         self._refresh = button("Refresh", self._on_refresh)
-        self._hide = button("Hide", self._on_hide)
-        self._hide.setToolTip("Remove from the list. Files stay untouched.")
+        self.favorite = button("Add to favorites", self._on_favorite)
+        self.organize = button("Organize", lambda: None)
+        self.menu = QMenu(self.organize)
+        self.menu.setToolTipsVisible(True)
+        self.menu.aboutToShow.connect(self.fill_menu)
+        self.organize.setMenu(self.menu)
         self._open = button("Open folder", self._open_folder)
         self.publish_button = button("Publish to GitHub…", self._on_publish, primary=True)
         self.sync_button = button("Synchronize…", self._on_sync, primary=True)
         self._github = button("View on GitHub", self._open_github)
         rows = QGridLayout()
         for position, widget in enumerate((self._open, button("Copy path", self._copy_path),
-                                           self._refresh, self._hide)):
+                                           self._refresh, self.organize,
+                                           self.favorite, self._github)):
             rows.addWidget(widget, position // 2, position % 2)
-        rows.addWidget(self._github, 2, 0, 1, 2)
         rows.addWidget(self.publish_button, 3, 0, 1, 2)
         rows.addWidget(self.sync_button, 4, 0, 1, 2)
         layout.addLayout(rows)
@@ -104,6 +113,8 @@ class DetailsPanel(QWidget):
         if project is None:
             return
         self._body.addWidget(label(project.name, "title", wrap=True))
+        self.favorite.setText("★ Favorite" if project.favorite else "☆ Favorite")
+        self.favorite.setToolTip("Remove from the favorites" if project.favorite else "Add to the favorites")
         status = QHBoxLayout()
         mark = label()
         mark.setPixmap(theme.dot(theme.STATUS_COLOURS[project.status]).pixmap(14, 14))
@@ -117,7 +128,9 @@ class DetailsPanel(QWidget):
             outcome = format_date(published.timestamp)
             outcome += f" to {published.repository}" if published.succeeded \
                 else f" failed: {published.message.splitlines()[0]}"
-        rows = [("Location", _breakable(project.path)), ("Type", project.kind),
+        member_of = ", ".join(c.name for c in self.collections if project.key in c.keys)
+        rows = [("Archived", "Yes. It is not synchronized by itself." if project.archived else ""),
+                ("Collections", member_of), ("Location", _breakable(project.path)), ("Type", project.kind),
                 ("Language", project.language or "Unknown"), ("Framework", project.framework or "None detected"),
                 ("Also uses", ", ".join(project.technologies)),
                 ("Detected by", ", ".join(project.markers) or "Registered by hand"),
@@ -136,7 +149,7 @@ class DetailsPanel(QWidget):
         self._body.addLayout(grid)
         self._body.addStretch()
         self._open.setEnabled(not project.missing)
-        self._github.setVisible(bool(project.git.github_slug))
+        self._github.setEnabled(bool(project.git.github_slug))
         self.publish_button.setVisible(
             project.status in (Status.LOCAL_ONLY, Status.OTHER_REMOTE, Status.CONNECTED))
         self.sync_button.setVisible(bool(project.git.github_slug) and project.status in (
@@ -169,6 +182,25 @@ class DetailsPanel(QWidget):
         if self.project:
             self.refresh_requested.emit(self.project.key)
 
-    def _on_hide(self) -> None:
+    def _on_favorite(self) -> None:
         if self.project:
-            self.hide_requested.emit(self.project.key)
+            self.favorite_requested.emit(self.project.key, not self.project.favorite)
+
+    def fill_menu(self) -> None:
+        """Collections with a tick each, then what takes the project out of the list."""
+        self.menu.clear()
+        project = self.project
+        if project is None:
+            return
+        for collection in self.collections:
+            action = self.menu.addAction(collection.name.replace("&", "&&"))
+            action.setCheckable(True)
+            action.setChecked(project.key in collection.keys)
+            action.toggled.connect(lambda on, c=collection.id: self.collection_requested.emit(c, project.key, on))
+        self.menu.addAction("New collection…", lambda: self.new_collection_requested.emit(project.key))
+        self.menu.addSeparator()
+        archive = self.menu.addAction("Take out of the archive" if project.archived else "Archive",
+                                      lambda: self.archive_requested.emit(project.key, not project.archived))
+        archive.setToolTip("Archived projects leave the normal list and are not synchronized by themselves.")
+        hide = self.menu.addAction("Hide", lambda: self.hide_requested.emit(project.key))
+        hide.setToolTip("Remove from the list. Files stay untouched.")

@@ -4,11 +4,14 @@ RepoBridge finds the software projects on your computer and keeps them in one se
 list. It is a Windows-first desktop app that runs locally.
 
 **RepoBridge finds your projects, publishes them to GitHub and keeps them synchronized.** Scanning only
-reads. Nothing is uploaded until you approve it. An optional AI assistant helps with texts. Later versions are in [ROADMAP.md](ROADMAP.md).
+reads. Nothing is uploaded until you approve it. An optional AI assistant helps
+with texts. Later versions are in [ROADMAP.md](ROADMAP.md).
 
 ![All Projects page](docs/projects.png)
 
 ![Synchronization page](docs/sync.png)
+
+![Storage page](docs/storage.png)
 
 ![AI Assistant page](docs/assistant.png)
 
@@ -45,8 +48,22 @@ workflow builds it, tests it on Windows and attaches the zip to a draft release.
 2. Press **Scan Projects**. You can cancel at any time and keep what was found.
 3. Open **All Projects** to search, filter, sort and see details.
 
-**Register project…** adds a folder that is not recognized. **Hide** takes a project off the
-list without touching its files; Settings brings it back.
+**Register project…** adds a folder that is not recognized. **Organize**, **Hide** takes a project off
+the list without touching its files; Settings brings it back.
+
+### Organize your projects
+
+- **Favorite** and **Organize** in the project details mark favorites, fill collections and archive projects.
+  The first selector above the list shows one group at a time.
+- **Storage** shows what each project takes up, and finds projects you have more than once. RepoBridge never
+  deletes files. To free space, open the folder and decide yourself.
+- **Export…** saves the projects shown in the list as a CSV or JSON file.
+
+### Clone from GitHub
+
+1. Open **GitHub**, sign in and choose **Load my repositories**.
+2. Select one and choose **Clone to this PC…**, or use **Clone by address…** for any other repository.
+3. Choose the folder. The copy appears in **All Projects**.
 
 ### Publish a project
 
@@ -104,6 +121,9 @@ When you synchronize, **Suggest…** writes a commit message for the selected fi
 - Only the current branch is published and synchronized, without tags.
 - Folders without a known project file, `.git` or `.idea` are not detected. Register them by hand.
 - Size and file count leave out skipped folders, hidden folders and `.git`.
+- Cloned repositories come without submodules, and Git LFS files stay as small pointer files.
+- Storage sizes are file sizes. Windows may show other values for compressed or cloud files.
+- Projects over 300 MB are compared by file names and sizes only.
 - Folder links and junctions are not followed.
 - Reading a project file that exists only in OneDrive makes Windows download that small file.
 - There is one dark theme, and no installer yet. Both are planned for 3.0.

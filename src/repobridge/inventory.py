@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import git_ops, publishing, scheduling, syncing
+from . import cloning, duplicates, exporting, git_ops, publishing, scheduling, storage, syncing
 from .ai import apply, keys, providers, tasks
 from .database import Database
 from .discovery import ScanProgress, inspect_folder, path_key, scan
@@ -318,7 +318,8 @@ class Inventory:
         due = []
         for key, rule in self.db.sync_rules().items():
             project = self.db.project(key)
-            if rule.mode == "manual" or project is None or project.ignored or not os.path.isdir(project.path):
+            if rule.mode == "manual" or project is None or project.ignored or project.archived \
+                    or not os.path.isdir(project.path):
                 continue
             changed_at = None
             if rule.mode == "automatic":
@@ -334,6 +335,48 @@ class Inventory:
             if scheduling.is_due(rule, now, changed_at):
                 due.append(key)
         return due
+
+    # --- Organizing -----------------------------------------------------------------------
+
+    def set_archived(self, project: Project, archived: bool) -> None:
+        """An archived project leaves the normal list and is not synchronized by itself. Files stay."""
+        self.db.set_archived(project.key, archived)
+        self.db.log(f"{'Archived' if archived else 'Took out of the archive:'} {project.name}")
+
+    def find_duplicates(self, report: publishing.Report = lambda _m, _p: None,
+                        cancelled: Callable[[], bool] = lambda: False) -> list[duplicates.DuplicateGroup]:
+        return duplicates.find(self.db.projects(), self.settings.excludes, report, cancelled)
+
+    def measure_storage(self, report: publishing.Report = lambda _m, _p: None,
+                        cancelled: Callable[[], bool] = lambda: False) -> int:
+        """Measure every project. What was measured before a cancellation is kept."""
+        present = [p for p in self.db.projects() if os.path.isdir(p.path)]
+        for index, project in enumerate(present):
+            report(f"Measuring {project.name}", index * 100 // len(present))
+            self.db.save_usage(project.key, storage.measure(project.path, self.settings.excludes, cancelled))
+        return len(present)
+
+    def clone(self, slug: str, parent: str, name: str, account: Account,
+              report: publishing.Report = lambda _m, _p: None, cancelled: Callable[[], bool] = lambda: False,
+              collection_id: int | None = None, client: GitHubClient | None = None, **options) -> Project:
+        """Copy a repository to this computer and add it to the list."""
+        report("Asking GitHub", -1)
+        repository = (client or GitHubClient(account.token)).repository(slug)
+        path = cloning.clone(repository.slug, parent, name, account, report, cancelled, **options)
+        self.settings.clone_folder = parent
+        project = self.register(path)  # From here on nothing may be cancelled: the copy exists
+        if collection_id is not None:
+            self.db.set_in_collection(collection_id, project.key, True)
+        self.db.log(f"Cloned {repository.slug} to {path}")
+        return project
+
+    def export(self, projects: list[Project], path: str) -> None:
+        names: dict[str, list[str]] = {}
+        for collection in self.db.collections():
+            for key in collection.keys:
+                names.setdefault(key, []).append(collection.name)
+        exporting.export(projects, names, path)
+        self.db.log(f"Exported {len(projects)} project{'s' * (len(projects) != 1)} to {path}")
 
     # --- Assistant ------------------------------------------------------------------------
 

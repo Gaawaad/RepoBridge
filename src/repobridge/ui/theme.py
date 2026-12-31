@@ -26,6 +26,8 @@ STATUS_COLOURS = {
     Status.CHECK_FAILED: "#f0766d",
     Status.MISSING: "#f0766d",
 }
+# What takes up space, checked for colour-blind readers on SURFACE
+STORAGE_COLOURS = {"source": "#338ced", "git": "#e76624", "generated": "#00a888"}
 LEVEL_COLOURS = {"info": MUTED, "warning": "#e6b04c", "error": "#f0766d"}
 
 _ICONS = {
@@ -39,6 +41,8 @@ _ICONS = {
     "sync": '<path d="M20 11a8 8 0 0 0-14.3-4L3 9.5M3 4v5.5h5.5M4 13a8 8 0 0 0 14.3 4l2.7-2.5M21 20v-5.5h-5.5"/>',
     "assistant": '<path d="M12 3l2.2 6.3L20.5 12l-6.3 2.2L12 20.5l-2.2-6.3L3.5 12l6.3-2.7z"/>'
                  '<path d="M19 3v4M17 5h4"/>',
+    "storage": '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/>'
+               '<path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
     "activity": '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
     "settings": '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/>'
                 '<circle cx="8" cy="17" r="2"/>',
@@ -102,6 +106,13 @@ QTableView, QListWidget, QTreeWidget {{
 QTableView::item, QListWidget::item, QTreeWidget::item {{ padding: 6px 8px; border: 0; }}
 QTableView::item:selected, QListWidget::item:selected, QTreeWidget::item:selected {{
     background: #24443c; color: {TEXT}; }}
+QMenu {{ background: {RAISED}; border: 1px solid {BORDER}; padding: 4px; }}
+QMenu::item {{ padding: 6px 24px 6px 26px; border-radius: 4px; }}
+QMenu::item:selected {{ background: {BORDER}; }}
+QMenu::separator {{ height: 1px; background: {BORDER}; margin: 4px 6px; }}
+QMenu::indicator {{ width: 14px; height: 14px; left: 6px; }}
+QPushButton::menu-indicator {{ image: url("{ASSETS}/chevron.svg"); width: 14px; height: 14px;
+    subcontrol-position: right center; right: 8px; }}
 QHeaderView::section {{ background: {SURFACE}; color: {MUTED}; border: 0; border-bottom: 1px solid {BORDER};
     padding: 8px; font-weight: 600; }}
 QTableCornerButton::section {{ background: {SURFACE}; border: 0; }}

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.0 - Advanced management
+
+- Favorites, archive and collections. A new selector in All Projects shows one group at a time.
+  Archived projects are not synchronized by themselves.
+- GitHub page: all your repositories, which of them are on this computer, and cloning with progress.
+  Repositories of others can be cloned by address.
+- New Storage page: own files, Git history and generated folders per project.
+- Finds duplicates by content, GitHub repository, Git history or name, and lets you archive copies.
+- Exports the projects shown in the list as CSV or JSON.
+- Hide moved into the Organize menu of the project details.
+
 ## 2.0.0 - AI assistant
 
 - Optional assistant with Groq, Google Gemini, NVIDIA, or a model on your own computer with Ollama.
