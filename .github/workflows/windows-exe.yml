@@ -36,6 +36,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = python -c "import repobridge; print(repobridge.__version__)"
+          # Never replace files that people may already have downloaded
+          $published = gh release list --json tagName,isDraft --jq ".[] | select((.isDraft | not) and .tagName == `"v$version`") | .tagName"
+          if ($published) { Write-Output "Version $version is published already."; exit 0 }
           $zip = "RepoBridge-$version-windows.zip"
           Rename-Item dist/RepoBridge-windows.zip $zip
           $hash = (Get-FileHash "dist/$zip" -Algorithm SHA256).Hash.ToLower()
