@@ -263,7 +263,7 @@ def test_failed_and_cancelled_clones_leave_nothing(remote, inventory, github, tm
         clone(inventory, github, "me/unknown", parent)
     with pytest.raises(Cancelled):
         clone(inventory, github, "me/demo", parent, cancelled=lambda: True)
-    github.path("me/demo").rename(tmp_path / "gone.git")  # Listed by the API, but no longer there
+    github.folder = tmp_path / "nothing"  # Listed by the API, but no longer there
     with pytest.raises(CloneError, match="does not exist"):
         clone(inventory, github, "me/demo", parent)
     assert os.listdir(parent) == []
