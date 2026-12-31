@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import AppError
-from .models import Activity, GitInfo, Project, Publication, SyncRule, SyncRun
+from .models import Activity, Draft, GitInfo, Project, Publication, SyncRule, SyncRun
 
 ACTIVITY_LIMIT = 1000
 
@@ -88,6 +88,18 @@ MIGRATIONS = (
         timestamp   REAL NOT NULL
     );
     CREATE INDEX sync_runs_by_project ON sync_runs (project_key, id);
+    """,
+    """
+    CREATE TABLE ai_drafts (
+        id          INTEGER PRIMARY KEY,
+        project_key TEXT NOT NULL,
+        project     TEXT NOT NULL,
+        task        TEXT NOT NULL,
+        model       TEXT NOT NULL,
+        text        TEXT NOT NULL,
+        outcome     TEXT NOT NULL DEFAULT '',
+        timestamp   REAL NOT NULL
+    );
     """,
 )
 
@@ -262,6 +274,27 @@ class Database:
             "SELECT project_key, project, repository, trigger, outcome, message, pulled, pushed, timestamp "
             "FROM sync_runs WHERE ? IN ('', project_key) ORDER BY id DESC LIMIT ?", (project_key, limit))
         return [SyncRun(**dict(row)) for row in rows]
+
+    # --- Assistant ------------------------------------------------------------------------
+
+    def add_draft(self, draft: Draft) -> int:
+        """Keep the newest 100 answers."""
+        cursor = self._db.execute(
+            "INSERT INTO ai_drafts (project_key, project, task, model, text, outcome, timestamp) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (draft.project_key, draft.project, draft.task, draft.model, draft.text, draft.outcome,
+             draft.timestamp or time.time()))
+        self._db.execute("DELETE FROM ai_drafts WHERE id <= ? - 100", (cursor.lastrowid,))
+        return cursor.lastrowid
+
+    def update_draft(self, draft_id: int, text: str, outcome: str) -> None:
+        self._db.execute("UPDATE ai_drafts SET text = ?, outcome = ? WHERE id = ?", (text, outcome, draft_id))
+
+    def drafts(self) -> list[Draft]:
+        return [Draft(**dict(row)) for row in self._db.execute("SELECT * FROM ai_drafts ORDER BY id DESC")]
+
+    def delete_drafts(self) -> None:
+        self._db.execute("DELETE FROM ai_drafts")
 
     # --- Settings and activity ------------------------------------------------------------
 

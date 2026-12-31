@@ -92,6 +92,8 @@ def main():
     check_connection(window)
     window.child_window(title_re=r"\s*Synchronization", control_type="CheckBox", found_index=0).click_input()
     wait_for(lambda: window.child_window(title="No connected projects").exists(), "the synchronization page")
+    window.child_window(title_re=r"\s*AI Assistant", control_type="CheckBox", found_index=0).click_input()
+    wait_for(lambda: window.child_window(title="The assistant is off").exists(), "the assistant page")
     window.close()
     process.wait(30)
     database.close()

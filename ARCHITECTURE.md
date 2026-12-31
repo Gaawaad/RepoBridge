@@ -31,6 +31,12 @@ src/repobridge/
   publishing.py         Prepares, checks and performs a publication
   syncing.py            Fetches, plans, merges and uploads; conflicts; commit history
   scheduling.py         Decides when a project is due (no clock, no I/O beyond file dates)
+  ai/
+    providers.py        Groq, Gemini and NVIDIA (OpenAI-style) and Ollama (its own API)
+    keys.py             API keys in Windows Credential Manager
+    context.py          Collects project facts and changes, without files that may hold secrets
+    tasks.py            What can be asked, and turning answers into clean suggestions
+    apply.py            Writes an approved suggestion into the project
   database.py           SQLite schema, migrations, queries
   settings.py           Typed settings stored in the database
   inventory.py          Joins discovery + Git + database; used by the UI
@@ -43,8 +49,8 @@ Dependencies point one way: `ui -> inventory -> syncing -> publishing -> github,
 with `inventory` also using `discovery` and `database`.
 Nothing below `ui` imports Qt, so all logic is testable without a display.
 
-Modules for later versions are not stubbed out. The AI
-assistant will be added as `ai/` (2.0).
+Modules for later versions are not stubbed out.
+`ai/` is used by `inventory` and the UI only. No other module needs it.
 
 ## Scan flow
 
@@ -98,6 +104,20 @@ the user approved. The window looks once a minute for projects that are due. Aut
 until files were left alone for two minutes, and asks GitHub every 15 minutes. After a problem it
 waits 30 minutes or for the next change. A lock keeps background work and the user's own actions apart,
 and opening a window cancels the background work.
+
+## Assistant flow
+
+1. `build_request` collects the material and returns a `Request`. Nothing is sent. The window shows its
+   text, and the same object is sent when the user agrees.
+2. A file with any finding of `safety.py` is left out whole. Diffs are checked including removed
+   lines, so a secret that was just taken out is not sent either.
+3. Project content is marked as data in the request, but a model may still follow text it finds there.
+   So an answer is only ever text for the user to review. It never triggers an action by itself, and
+   .gitignore rules that would hide the whole project or re-include files are dropped.
+4. `apply.write` refuses paths outside the project, in `.git` or through links, and refuses if the file
+   changed since the user saw it.
+
+Keys are sent to the chosen provider's address only. Redirects are not followed.
 
 ## Rules worth knowing
 

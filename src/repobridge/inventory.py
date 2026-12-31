@@ -8,15 +8,17 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from . import git_ops, publishing, scheduling, syncing
+from .ai import apply, keys, providers, tasks
 from .database import Database
 from .discovery import ScanProgress, inspect_folder, path_key, scan
 from .discovery.scanner import is_inside
 from .errors import AppError, Cancelled
 from .github import Account, GitHubClient
 from .github.client import Repository
-from .models import GitInfo, Project, Publication, SyncRule, SyncRun
+from .models import Draft, GitInfo, Project, Publication, SyncRule, SyncRun
 from .settings import Settings
 
 GIT_WORKERS = 4
@@ -332,6 +334,58 @@ class Inventory:
             if scheduling.is_due(rule, now, changed_at):
                 due.append(key)
         return due
+
+    # --- Assistant ------------------------------------------------------------------------
+
+    def ai_connection(self) -> providers.Connection | None:
+        """The provider the user chose, or None while the assistant is off."""
+        provider = providers.PROVIDERS.get(self.settings.ai_provider)
+        if provider is None:
+            return None
+        return providers.Connection(provider, self.settings.ai_models.get(provider.id, ""),
+                                    "" if provider.local else keys.load(provider.id),
+                                    self.settings.ollama_address if provider.local else "")
+
+    def build_request(self, project: Project, task: tasks.Task, sources: bool = False,
+                      selected: set[str] | None = None) -> tasks.Request:
+        """Collect what would be sent. Nothing leaves the computer here."""
+        return tasks.build(task, project, frozenset(self.settings.excludes), sources, selected)
+
+    def ask_ai(self, project: Project, request: tasks.Request, connection: providers.Connection,
+               cancelled: Callable[[], bool] = lambda: False) -> Draft:
+        """Send a request the user has seen, and keep the answer as a draft."""
+        text = request.task.clean(providers.ask(connection, request.system, request.user, cancelled))
+        if not text.strip():
+            raise providers.AIError("The answer had nothing usable in it. Try again, or choose another model.")
+        draft = Draft(project.key, project.name, request.task.id, connection.description, text)
+        draft.id = self.db.add_draft(draft)
+        return draft
+
+    def save_suggestion(self, project: Project, draft: Draft, name: str, text: str, before: bytes | None) -> str:
+        """Write an approved text into the project. Returns what was done, for display."""
+        backups = Path(self.db.path).parent / "backups"
+        with ONE_AT_A_TIME:
+            kept = apply.write(project, name, text, before, backups)
+        outcome = f"Saved as {name}"
+        self.db.update_draft(draft.id, draft.text, outcome)
+        self.db.log(f"{outcome} in {project.name}, from an AI suggestion"
+                    + (f". The previous version is in {kept}" if kept else ""))
+        self.db.set_git(project.key, git_ops.inspect(project.path))
+        return outcome + (f". The previous version was kept in {kept}" if kept else "")
+
+    def save_topics(self, project: Project, draft: Draft, topics: list[str], client: GitHubClient) -> str:
+        """Add topics to the repository. The ones it has stay."""
+        slug = project.git.github_slug
+        present = client.topics(slug)
+        wanted = list(dict.fromkeys([*present, *topics]))
+        if len(wanted) > tasks.MAX_TOPICS:
+            raise InventoryError(f"GitHub allows {tasks.MAX_TOPICS} topics, and {slug} has {len(present)} already. "
+                                 "Remove some lines.")
+        client.set_topics(slug, wanted)
+        outcome = f"Added to {slug}"
+        self.db.update_draft(draft.id, "\n".join(topics), outcome)
+        self.db.log(f"Added topics to {slug}: {', '.join(topics)}")
+        return outcome
 
     def hide(self, key: str) -> None:
         """Take a project out of the list without touching its files."""

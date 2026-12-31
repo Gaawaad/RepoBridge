@@ -19,11 +19,14 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__, syncing
+from ..ai.tasks import TASKS
 from ..database import Database
 from ..errors import AppError
 from ..github import Account, GitHubClient, auth
 from ..inventory import Inventory, ScanSummary
 from . import theme
+from .ask_dialog import AskDialog
+from .assistant_page import AISettingsDialog, AssistantPage
 from .github_page import GitHubPage
 from .pages import ActivityPage, DashboardPage, DiscoverPage, ProjectsPage, SettingsPage
 from .publish import PublishDialog
@@ -32,7 +35,7 @@ from .sync_page import SyncPage, approval_box
 from .widgets import button, label, show_error
 from .workers import ActionWorker, ScanWorker, TaskWorker, Worker
 
-DASHBOARD, DISCOVER, PROJECTS, GITHUB, SYNC, ACTIVITY, SETTINGS = range(7)
+DASHBOARD, DISCOVER, PROJECTS, GITHUB, SYNC, ASSISTANT, ACTIVITY, SETTINGS = range(8)
 
 TICK = 60_000  # Milliseconds between looks at the synchronization schedule
 SIGN_IN_RETRY = 15 * 60  # Seconds
@@ -45,7 +48,7 @@ class MainWindow(QMainWindow):
         self.inventory = Inventory(database)
         self.worker: Worker | None = None
         self.account: Account | None = None  # Kept in memory only
-        self.dialog: PublishDialog | SyncDialog | None = None
+        self.dialog: PublishDialog | SyncDialog | AskDialog | AISettingsDialog | None = None
         self.background: TaskWorker | None = None  # Scheduled and automatic synchronization
         self.reader: ActionWorker | None = None  # Commit history
         self._wanted_history = ""
@@ -63,11 +66,12 @@ class MainWindow(QMainWindow):
         self.projects = ProjectsPage()
         self.github = GitHubPage()
         self.sync = SyncPage()
+        self.assistant = AssistantPage()
         self.activity = ActivityPage()
         self.settings = SettingsPage(settings, os.path.dirname(os.path.abspath(database.path)))
         self.pages = QStackedWidget()
-        for page in (self.dashboard, self.discover, self.projects, self.github, self.sync, self.activity,
-                     self.settings):
+        for page in (self.dashboard, self.discover, self.projects, self.github, self.sync, self.assistant,
+                     self.activity, self.settings):
             self.pages.addWidget(page)
 
         central = QWidget()
@@ -100,6 +104,11 @@ class MainWindow(QMainWindow):
         self.sync.mode_requested.connect(self.set_sync_mode)
         self.sync.history_requested.connect(self._read_history)
         self.sync.projects_requested.connect(lambda: self.go_to(PROJECTS))
+        self.assistant.settings_requested.connect(self.open_ai_settings)
+        self.assistant.task_requested.connect(self.ask_assistant)
+        self.assistant.draft_requested.connect(self._open_draft)
+        self.assistant.clear_requested.connect(self._clear_drafts)
+        self.assistant.projects_requested.connect(lambda: self.go_to(DISCOVER))
         self.settings.restore_requested.connect(self._unhide_project)
         self.github.show_account(settings.github_login)
         self.reload()
@@ -128,7 +137,7 @@ class MainWindow(QMainWindow):
         self.nav = QButtonGroup(self)
         for index, (text, symbol) in enumerate((
                 ("Dashboard", "dashboard"), ("Discover Projects", "discover"), ("All Projects", "projects"),
-                ("GitHub", "github"), ("Synchronization", "sync"),
+                ("GitHub", "github"), ("Synchronization", "sync"), ("AI Assistant", "assistant"),
                 ("Activity", "activity"), ("Settings", "settings"))):
             item = QPushButton(theme.icon(symbol), "  " + text)
             item.setObjectName("nav")
@@ -163,6 +172,7 @@ class MainWindow(QMainWindow):
         self.activity.update_data(activity)
         self.github.update_data(self.db.publications())
         self.sync.update_data(projects, self.db.sync_rules(), self.db.sync_runs(limit=1000))
+        self.assistant.update_data(projects, self.inventory.ai_connection(), self.db.drafts())
         self.settings.update_data(self.db.projects(ignored=True))
 
     # --- Actions --------------------------------------------------------------------------
@@ -264,7 +274,10 @@ class MainWindow(QMainWindow):
             return
         if self.background:
             self.background.cancel()  # What the user does now comes first
-        self.dialog = kind(project, self.db.path, self.account, self)
+        self._open_dialog(kind(project, self.db.path, self.account, self))
+
+    def _open_dialog(self, dialog) -> None:
+        self.dialog = dialog
 
         def finished(_code: int) -> None:
             self.dialog.deleteLater()
@@ -392,6 +405,38 @@ class MainWindow(QMainWindow):
         self.reader.failed.connect(lambda error: finish([], error))
         self.reader.finished.connect(self.reader.deleteLater)
         self.reader.start()
+
+    # --- Assistant ------------------------------------------------------------------------
+
+    def open_ai_settings(self) -> None:
+        if self.dialog is None:
+            self._open_dialog(AISettingsDialog(self.inventory.settings, self.db.path, self))
+
+    def ask_assistant(self, key: str, task: str) -> None:
+        project, connection = self.db.project(key), self.inventory.ai_connection()
+        if project and connection and self.dialog is None:
+            self._ask(project, task, lambda: AskDialog(project, TASKS[task], self.db.path, connection, self,
+                                                       self.account))
+
+    def _ask(self, project, task: str, dialog) -> None:
+        """Topics end up on GitHub, so they need the sign-in, if there is one."""
+        if task == "topics" and project.git.github_slug and self.inventory.settings.github_login:
+            self._with_account(lambda: self._open_dialog(dialog()))
+        else:
+            self._open_dialog(dialog())
+
+    def _open_draft(self, draft_id: int) -> None:
+        draft = next((d for d in self.db.drafts() if d.id == draft_id), None)
+        project = self.db.project(draft.project_key) if draft else None
+        if project is None or draft.task not in TASKS:
+            show_error(self, "RepoBridge", "The project of this answer is no longer in the list.")
+        elif self.dialog is None:
+            self._ask(project, draft.task, lambda: AskDialog(
+                project, TASKS[draft.task], self.db.path, self.inventory.ai_connection(), self, self.account, draft))
+
+    def _clear_drafts(self) -> None:
+        self.db.delete_drafts()
+        self.reload()
 
     def cancel(self) -> None:
         if self.worker:

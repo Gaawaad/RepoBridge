@@ -5,8 +5,8 @@
 | 1.0 | Project Finder | Built |
 | 1.1 | GitHub publishing: sign-in, create repository, file review, first push | Built |
 | 1.2 | Synchronization: change detection, manual and scheduled sync, history, conflicts | Built |
-| 2.0 | AI assistant: Groq, Gemini, NVIDIA, Ollama, with review before use | Next |
-| 2.1 | Collections, favorites, archive, duplicate copies, import, clone, storage, export | Planned |
+| 2.0 | AI assistant: Groq, Gemini, NVIDIA, Ollama, with review before use | Built |
+| 2.1 | Collections, favorites, archive, duplicate copies, import, clone, storage, export | Next |
 | 3.0 | Windows installer, tray, startup, themes, updates, settings backup, Linux and macOS | Planned |
 
 ## Version 1.0 acceptance criteria
@@ -52,6 +52,18 @@
    repository, visibility and branch, and stop for anything a person has to decide.
 6. Every synchronization is recorded with time, trigger and result. Commit history can be viewed.
 7. All of this runs off the UI thread and can be cancelled.
+
+## Version 2.0 acceptance criteria
+
+1. RepoBridge works fully without AI. The assistant is off until the user chooses a provider.
+2. Groq, Gemini, NVIDIA and Ollama can be set up, with a choice of the models they offer.
+3. API keys are kept outside the database, the log and project files.
+4. The user sees the exact text before it is sent. It never holds files with possible secrets.
+5. README, documentation, commit message, change summary, topics, names, technologies and .gitignore
+   entries can be requested.
+6. Every answer can be edited, and changes nothing until the user approves it. Replacing a file asks
+   first and keeps the old version.
+7. Requests run off the UI thread, can be cancelled, and failures are explained.
 
 ## Rules that apply to every later version
 

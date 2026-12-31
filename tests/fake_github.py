@@ -31,6 +31,9 @@ class FakeGitHub:
             def do_GET(self):  # noqa: N802
                 fake.handle(self, "GET")
 
+            def do_PUT(self):  # noqa: N802
+                fake.handle(self, "PUT")
+
             def do_POST(self):  # noqa: N802
                 fake.handle(self, "POST")
 
@@ -97,6 +100,10 @@ class FakeGitHub:
             return 404, {"message": "Not Found"}
         if len(parts) == 3:
             return 200, repo
+        if parts[3] == "topics":
+            if method == "PUT":
+                repo["topics"] = body["names"]
+            return 200, {"names": repo.get("topics", [])}
         try:
             sha = self.git(repo["full_name"], "rev-parse", "--verify", "refs/heads/" + "/".join(parts[6:]))
             return 200, {"object": {"sha": sha}}

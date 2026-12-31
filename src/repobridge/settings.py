@@ -37,6 +37,31 @@ class Settings:
         self._db.set_setting("github_login", login)
 
     @property
+    def ai_provider(self) -> str:
+        """Empty while the assistant is off, which is the default."""
+        return self._db.get_setting("ai_provider", "")
+
+    @ai_provider.setter
+    def ai_provider(self, provider: str) -> None:
+        self._db.set_setting("ai_provider", provider)
+
+    @property
+    def ai_models(self) -> dict[str, str]:
+        return self._db.get_setting("ai_models", {})
+
+    @ai_models.setter
+    def ai_models(self, models: dict[str, str]) -> None:
+        self._db.set_setting("ai_models", models)
+
+    @property
+    def ollama_address(self) -> str:
+        return self._db.get_setting("ollama_address", "")
+
+    @ollama_address.setter
+    def ollama_address(self, address: str) -> None:
+        self._db.set_setting("ollama_address", address)
+
+    @property
     def excludes(self) -> list[str]:
         return self._db.get_setting("excludes", list(DEFAULT_EXCLUDES))
 

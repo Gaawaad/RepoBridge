@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0 - AI assistant
+
+- Optional assistant with Groq, Google Gemini, NVIDIA, or a model on your own computer with Ollama.
+  It is off until you set it up, and everything else works without it.
+- Drafts a README and developer documentation, writes commit messages, summarizes changes, identifies
+  technologies, and suggests GitHub topics, project names and .gitignore entries.
+- The exact text is shown before it is sent. Files that may hold secrets are left out of it.
+- Answers are drafts: you edit them, then save, add or copy them. Replaced files are backed up.
+- "Suggest..." next to the commit message when you synchronize.
+- API keys are kept in Windows Credential Manager.
+
 ## 1.2.0 - Synchronization
 
 - Synchronize a published project: review what goes up and what comes down, then commit, merge and

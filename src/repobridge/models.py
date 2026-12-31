@@ -98,6 +98,20 @@ class Publication:
 
 
 @dataclass
+class Draft:
+    """An answer of the AI assistant."""
+
+    project_key: str
+    project: str
+    task: str
+    model: str
+    text: str
+    outcome: str = ""  # What the user did with it
+    timestamp: float = 0.0
+    id: int = 0
+
+
+@dataclass
 class SyncRule:
     """How a project is synchronized, and exactly what the user approved for doing it unattended."""
 

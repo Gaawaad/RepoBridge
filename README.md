@@ -3,12 +3,14 @@
 RepoBridge finds the software projects on your computer and keeps them in one searchable
 list. It is a Windows-first desktop app that runs locally.
 
-**Version 1.2 finds your projects, publishes them to GitHub and keeps them synchronized.** Scanning only
-reads. Nothing is uploaded until you approve it. Later versions are in [ROADMAP.md](ROADMAP.md).
+**RepoBridge finds your projects, publishes them to GitHub and keeps them synchronized.** Scanning only
+reads. Nothing is uploaded until you approve it. An optional AI assistant helps with texts. Later versions are in [ROADMAP.md](ROADMAP.md).
 
 ![All Projects page](docs/projects.png)
 
 ![Synchronization page](docs/sync.png)
+
+![AI Assistant page](docs/assistant.png)
 
 ![Review step before publishing](docs/publish.png)
 
@@ -65,6 +67,16 @@ With **Synchronize** next to the project name you can choose a schedule, or **Au
 changes**. You are asked to approve this for each project. It works while RepoBridge is open, and it
 stops and shows *Synchronization failed* when something needs you.
 
+### Use the AI assistant (optional)
+
+1. Open **AI Assistant** and choose **Set it up**. Pick a provider, paste an API key, load the models and
+   choose one. For [Ollama](https://ollama.com) install it, run `ollama pull gemma3`, and no key is needed.
+2. Pick a project and a task. RepoBridge shows the exact text it would send. Nothing is sent until you
+   press **Send**.
+3. Edit the answer, then save, add or copy it.
+
+When you synchronize, **Suggest…** writes a commit message for the selected files.
+
 | Status | Meaning |
 |---|---|
 | Local only | No Git remote |
@@ -83,6 +95,9 @@ stops and shows *Synchronization failed* when something needs you.
 - Merging needs Git 2.38 or newer. Conflicts that involve renamed folders, submodules or links have to
   be merged with Git; RepoBridge then stops without changing anything.
 - Merge commits are used, never rebase.
+- AI answers can be wrong. The assistant sees file names, project files and short excerpts, not the
+  whole project. Long changes are shortened.
+- What a provider does with your text is up to its terms. The AI settings link to them.
 - The secret check finds common patterns, not every possible secret. The review is still yours to do.
 - Not supported yet: Git LFS, submodule changes, and repositories whose own settings run filters or
   redirect uploads. Git hooks are not run.
@@ -99,7 +114,9 @@ The inventory, settings and log are in `%LOCALAPPDATA%\RepoBridge`. Delete that 
 fresh. Set `REPOBRIDGE_DATA_DIR` to keep them elsewhere.
 
 RepoBridge stores your GitHub user name, never your password or token. Git's credential store keeps
-those, which on Windows is the Windows Credential Manager.
+those, which on Windows is the Windows Credential Manager. API keys for the assistant are kept there too.
+On Linux and macOS they are forgotten when RepoBridge closes. Earlier versions of files that an AI
+suggestion replaced are in the `backups` folder next to the inventory.
 
 ## Development
 

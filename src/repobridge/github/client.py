@@ -113,6 +113,12 @@ class GitHubClient:
             raise
         return ref["object"]["sha"]
 
+    def topics(self, slug: str) -> list[str]:
+        return list(self._call("GET", f"/repos/{self._quote(slug)}/topics").get("names") or [])
+
+    def set_topics(self, slug: str, names: list[str]) -> None:
+        self._call("PUT", f"/repos/{self._quote(slug)}/topics", {"names": names})
+
     # --- Transport ------------------------------------------------------------------------
 
     @staticmethod

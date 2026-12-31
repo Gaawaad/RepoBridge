@@ -19,10 +19,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..ai.tasks import TASKS
+from ..database import Database
 from ..github import Account, GitHubClient
+from ..inventory import Inventory
 from ..models import Project
 from ..syncing import Conflict, ConflictsFound, Resolution, SyncPlan, SyncResult, has_markers, suggest_message
 from . import theme
+from .ask_dialog import AskDialog, Use
 from .assistant import PROBLEM, WAIT, FileTree, TaskDialog, new_page
 from .widgets import button, clear_layout, format_date, format_size, label
 
@@ -39,6 +43,9 @@ class SyncDialog(TaskDialog):
         super().__init__(database_path, parent)
         self.project, self.account = project, account
         self._options = {"client": client, **options}
+        with Database(database_path) as database:
+            self.connection = Inventory(database).ai_connection()  # None while the assistant is off
+        self.assistant: AskDialog | None = None
         self.plan: SyncPlan | None = None
         self.conflicts: list[Conflict] = []
         self._decided_on = ("", "")
@@ -103,7 +110,16 @@ class SyncDialog(TaskDialog):
         self.message.textEdited.connect(lambda _text: setattr(self, "_own_message", True))
         self._own_message = False
         row.addWidget(self.message, 1)
+        self.suggest_button = button("Suggest…", self._suggest)
+        self.suggest_button.setAutoDefault(False)
+        self.suggest_button.setToolTip("Ask the AI assistant. You see what is sent first.")
+        self.suggest_button.setVisible(self.connection is not None)
+        row.addWidget(self.suggest_button)
         body.addLayout(row)
+        self._body = ""
+        self.message_body = label("", "muted", wrap=True)
+        self.message_body.setVisible(False)
+        body.addWidget(self.message_body)
         self.tabs.addTab(outgoing, "To upload")
 
         self.incoming = QPlainTextEdit(readOnly=True)
@@ -246,6 +262,24 @@ class SyncDialog(TaskDialog):
         self.confirm_flagged.setVisible(bool(flagged))
         self._update_button()
 
+    def _suggest(self) -> None:
+        chosen = {f.path for f in self.tree.selected()}
+        if not chosen:
+            self.error.setText("Select the files to describe first.")
+            return
+
+        def take(text: str) -> None:
+            self._own_message = True
+            subject, _, body = text.partition("\n")
+            self._body = body.strip()  # The field holds one line; the rest is shown below it
+            self.message.setText(subject.strip())
+            self.message_body.setText(self._body)
+            self.message_body.setVisible(bool(self._body))
+
+        self.assistant = AskDialog(self.project, TASKS["commit"], self._database_path, self.connection, self,
+                                   selected=chosen, use=Use("Use this message", take))
+        self.assistant.open()
+
     def _update_button(self) -> None:
         page = self.pages.currentIndex()
         if page == REVIEW:
@@ -266,7 +300,8 @@ class SyncDialog(TaskDialog):
         if chosen and not self.message.text().strip():
             self.error.setText("Enter a commit message.")
             return
-        self._synchronize(self.plan, chosen, self.message.text())
+        message = self.message.text().strip() + (f"\n\n{self._body}" if self._body else "")
+        self._synchronize(self.plan, chosen, message)
 
     def _synchronize(self, plan: SyncPlan, chosen: set[str], message: str) -> None:
         account, options = self.account, self._options

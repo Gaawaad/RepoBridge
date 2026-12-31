@@ -6,4 +6,5 @@ RepoBridge for Windows
    The warning appears because the file is not signed with a paid certificate.
 
 Needs 64-bit Windows 10 (1809) or newer. Python is not needed.
+The AI assistant is optional and off until you set it up.
 Git for Windows is needed for Git status, publishing and synchronization: https://git-scm.com/download/win
