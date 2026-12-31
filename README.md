@@ -5,9 +5,11 @@ list. It is a Windows-first desktop app that runs locally.
 
 **RepoBridge finds your projects, publishes them to GitHub and keeps them synchronized.** Scanning only
 reads. Nothing is uploaded until you approve it. An optional AI assistant helps
-with texts. Later versions are in [ROADMAP.md](ROADMAP.md).
+with texts. What each version added is in [ROADMAP.md](ROADMAP.md).
 
 ![All Projects page](docs/projects.png)
+
+![All Projects page in the light theme](docs/light.png)
 
 ![Synchronization page](docs/sync.png)
 
@@ -17,7 +19,15 @@ with texts. Later versions are in [ROADMAP.md](ROADMAP.md).
 
 ![Review step before publishing](docs/publish.png)
 
-## Run it on Windows
+## Install it on Windows
+
+Download and run `RepoBridge-<version>-setup.exe` from the [releases page](https://github.com/Gaawaad/RepoBridge/releases).
+No administrator rights and no Python are needed. The files are not signed, so Windows may show a warning:
+choose **More info**, then **Run anyway**. To use it without installing, take the zip with the single .exe.
+
+[Git for Windows](https://git-scm.com/download/win) is needed for Git status, publishing and synchronization.
+
+## Run it from the source
 
 You need Windows 10 (1809 or newer) or Windows 11, 64-bit, and:
 
@@ -35,12 +45,13 @@ run.bat
 The first start downloads Qt, so it needs a connection and takes a minute or two. After that,
 double-click `run.bat`. To update, run `git pull` and start it again.
 
-On Linux or macOS: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/repobridge`
+On Linux or macOS there is no installer, but it runs from the source: `python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/repobridge`
 
 ### Build the .exe
 
-`packaging\build.ps1` creates `dist\RepoBridge.exe`, which runs without Python. The *Windows exe*
-workflow builds it, tests it on Windows and attaches the zip to a draft release.
+`packaging\build.ps1` creates `dist\RepoBridge.exe`, which runs without Python, and the installer, for which
+it needs [Inno Setup 6](https://jrsoftware.org/isdl.php). The *Windows exe* workflow builds both, tests them on
+Windows and attaches them to a draft release. Updates are only offered once that release is published.
 
 ## Use it
 
@@ -94,6 +105,14 @@ stops and shows *Synchronization failed* when something needs you.
 
 When you synchronize, **Suggest…** writes a commit message for the selected files.
 
+### Settings
+
+- **Theme:** dark, light, or the same as the system.
+- **Background:** keep RepoBridge in the notification area when you close the window, and start it when you
+  sign in to the computer. Scheduled synchronization then keeps working.
+- **Updates:** RepoBridge asks GitHub for a new version only when you press the button or allow the daily check.
+- **Backup:** saves settings, favorites, collections, archived and hidden projects in one file.
+
 | Status | Meaning |
 |---|---|
 | Local only | No Git remote |
@@ -126,11 +145,13 @@ When you synchronize, **Suggest…** writes a commit message for the selected fi
 - Projects over 300 MB are compared by file names and sizes only.
 - Folder links and junctions are not followed.
 - Reading a project file that exists only in OneDrive makes Windows download that small file.
-- There is one dark theme, and no installer yet. Both are planned for 3.0.
+- The Windows files are not signed. Updates are checked against the checksum on GitHub.
+- A backup does not hold API keys, the GitHub sign-in, approvals for synchronization or the activity log.
+- On Linux and macOS RepoBridge runs from the source, without an installer and without updates of its own.
 
 ## Your data
 
-The inventory, settings and log are in `%LOCALAPPDATA%\RepoBridge`. Delete that folder to start
+The inventory, settings and log are in `%LOCALAPPDATA%\RepoBridge`. Uninstalling leaves them there. Delete that folder to start
 fresh. Set `REPOBRIDGE_DATA_DIR` to keep them elsewhere.
 
 RepoBridge stores your GitHub user name, never your password or token. Git's credential store keeps

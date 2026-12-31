@@ -66,8 +66,7 @@ class SyncDialog(TaskDialog):
                      self._result_page()):
             self.pages.addWidget(page)
         layout.addWidget(self.pages, 1)
-        self.error = label("", wrap=True)
-        self.error.setStyleSheet(f"color: {theme.LEVEL_COLOURS['error']}")
+        self.error = label("", "error", wrap=True)
         layout.addWidget(self.error)
         row = QHBoxLayout()
         row.addStretch()
@@ -242,9 +241,8 @@ class SyncDialog(TaskDialog):
         clear_layout(self.summary)
         for row, (name, value) in enumerate((n, v) for n, v in rows if v):
             self.summary.addWidget(label(name, "muted"), row, 0, Qt.AlignmentFlag.AlignTop)
-            text = label(value, wrap=True)
-            if name == "Visibility" and not plan.repository.private:
-                text.setStyleSheet(f"color: {theme.LEVEL_COLOURS['warning']}; font-weight: 600")
+            public = name == "Visibility" and not plan.repository.private
+            text = label(value, "strongWarning" if public else "", wrap=True)
             self.summary.addWidget(text, row, 1)
 
     def _update_review(self) -> None:

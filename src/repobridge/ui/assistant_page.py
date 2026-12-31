@@ -23,7 +23,6 @@ from ..ai.tasks import TASKS
 from ..errors import AppError
 from ..models import Draft, Project
 from ..settings import Settings
-from . import theme
 from .ask_dialog import task_title
 from .assistant import TaskDialog
 from .widgets import EmptyState, button, card, format_date, label, page_layout
@@ -76,8 +75,7 @@ class AISettingsDialog(TaskDialog):
         self.bar.setRange(0, 0)
         self.bar.setTextVisible(False)
         layout.addWidget(self.bar)
-        self.error = label("", wrap=True)
-        self.error.setStyleSheet(f"color: {theme.LEVEL_COLOURS['error']}")
+        self.error = label("", "error", wrap=True)
         layout.addWidget(self.error)
         row = QHBoxLayout()
         self.forget_button = button("Remove stored key", self._forget)

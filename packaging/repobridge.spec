@@ -23,8 +23,13 @@ def needed(entry):
 analysis.binaries = [entry for entry in analysis.binaries if needed(entry)]
 analysis.datas = [entry for entry in analysis.datas if needed(entry)]
 
-EXE(
-    PYZ(analysis.pure), analysis.scripts, analysis.binaries, analysis.datas,
-    name="RepoBridge", console=False, upx=False,
-    icon=os.path.join(SPECPATH, "repobridge.ico"), version=os.path.join(root, "build", "version.txt"),
-)
+modules = PYZ(analysis.pure)
+common = dict(name="RepoBridge", console=False, upx=False, icon=os.path.join(SPECPATH, "repobridge.ico"),
+              version=os.path.join(root, "build", "version.txt"))
+
+# One file, to use without installing: dist\RepoBridge.exe
+EXE(modules, analysis.scripts, analysis.binaries, analysis.datas, **common)
+
+# A folder for the installer, which starts faster because nothing is unpacked: dist\app
+COLLECT(EXE(modules, analysis.scripts, exclude_binaries=True, **common), analysis.binaries, analysis.datas,
+        name="app", upx=False)

@@ -1,4 +1,4 @@
-"""The five pages of version 1.0."""
+"""Dashboard, folder choice, project list and activity."""
 
 from __future__ import annotations
 
@@ -6,10 +6,8 @@ import os
 
 from PySide6.QtCore import QStandardPaths, Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFileDialog,
-    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLineEdit,
@@ -26,7 +24,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..discovery.scanner import DEFAULT_EXCLUDES
 from ..inventory import ScanSummary
 from ..models import Activity, Collection, Project, Status
 from ..paths import development_folders
@@ -175,7 +172,7 @@ class DiscoverPage(QWidget):
             panel.addWidget(widget)
         layout.addWidget(self._panel)
         self._panel.hide()
-        self._load()
+        self.load()
         self.set_busy(False)
 
     # --- Folder list ---
@@ -191,7 +188,7 @@ class DiscoverPage(QWidget):
                  and os.path.normcase(os.path.normpath(p)) != home]
         return list(dict.fromkeys(paths + development_folders()))
 
-    def _load(self) -> None:
+    def load(self) -> None:
         self.folders.blockSignals(True)
         self.folders.clear()
         selected = {os.path.normcase(p) for p in self._settings.scan_folders}
@@ -228,7 +225,7 @@ class DiscoverPage(QWidget):
         else:
             self._settings.custom_folders = self._settings.custom_folders + [path]
         self._settings.scan_folders = self._settings.scan_folders + [path]
-        self._load()
+        self.load()
 
     def _choose_folder(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Choose a folder to scan")
@@ -245,7 +242,7 @@ class DiscoverPage(QWidget):
             path = item.data(PATH_ROLE)
             self._settings.custom_folders = [p for p in self._settings.custom_folders if p != path]
             self._settings.scan_folders = [p for p in self._settings.scan_folders if p != path]
-        self._load()
+        self.load()
 
     def _update_buttons(self) -> None:
         chosen = self.folders.selectedItems()
@@ -271,6 +268,8 @@ class DiscoverPage(QWidget):
             self.message.setText(message)
             self.current.setText("")
             self.bar.setRange(0, 0)
+        else:
+            self._panel.hide()  # A result brings it back
 
     def _cancel(self) -> None:
         self.cancel_button.setEnabled(False)
@@ -506,79 +505,3 @@ class ActivityPage(QWidget):
                                    f"{format_date(entry.timestamp)}   {entry.message}")
             item.setToolTip(plain_tooltip(entry.message))
             self.entries.addItem(item)
-
-
-class SettingsPage(QWidget):
-    restore_requested = Signal(str)
-
-    def __init__(self, settings: Settings, data_folder: str):
-        super().__init__()
-        self._settings = settings
-        layout, _ = page_layout(self, "Settings")
-
-        scanning, body = card()
-        body.addWidget(label("Folders to skip", "heading"))
-        body.addWidget(label("One name per line, upper or lower case. Hidden folders (starting with a dot) and "
-                             "Python environments are always skipped. Changes apply to the next scan.",
-                             "muted", wrap=True))
-        self.excludes = QPlainTextEdit("\n".join(settings.excludes))
-        self.excludes.setAccessibleName("Folders to skip")
-        self.excludes.textChanged.connect(lambda: self._saved.setText(""))
-        body.addWidget(self.excludes)
-        row = QHBoxLayout()
-        self._saved = label("", "muted")
-        row.addWidget(button("Save", self.save, primary=True))
-        row.addWidget(button("Restore defaults", self._defaults))
-        row.addWidget(self._saved, 1)
-        body.addLayout(row)
-        self.components = QCheckBox("List parts of a project separately, such as each .csproj in a solution")
-        self.components.setChecked(settings.list_components)
-        self.components.toggled.connect(self._on_components)
-        body.addWidget(self.components)
-        layout.addWidget(scanning, 2)
-
-        hidden, hidden_body = card()
-        hidden_body.addWidget(label("Hidden projects", "heading"))
-        self._hidden_note = label("Projects you hide are listed here.", "muted")
-        hidden_body.addWidget(self._hidden_note)
-        self.hidden = QListWidget()
-        hidden_body.addWidget(self.hidden)
-        self._restore = button("Show again", self._on_restore)
-        self._restore.setEnabled(False)
-        self.hidden.itemSelectionChanged.connect(
-            lambda: self._restore.setEnabled(bool(self.hidden.selectedItems())))
-        hidden_body.addWidget(self._restore, 0, Qt.AlignmentFlag.AlignLeft)
-        hidden_body.addStretch()
-        layout.addWidget(hidden, 1)
-
-        data = QGridLayout()
-        data.setColumnStretch(1, 1)
-        data.addWidget(label("Inventory and log are stored in", "muted"), 0, 0)
-        data.addWidget(ElidedLabel(data_folder, muted=False), 0, 1)
-        layout.addLayout(data)
-
-    def save(self) -> None:
-        self._settings.excludes = self.excludes.toPlainText().splitlines()
-        self.excludes.setPlainText("\n".join(self._settings.excludes))
-        self._saved.setText("Saved")
-
-    def _defaults(self) -> None:
-        self.excludes.setPlainText("\n".join(DEFAULT_EXCLUDES))
-        self.save()
-
-    def _on_components(self, checked: bool) -> None:
-        self._settings.list_components = checked
-
-    def _on_restore(self) -> None:
-        for item in self.hidden.selectedItems():
-            self.restore_requested.emit(item.data(PATH_ROLE))
-
-    def update_data(self, hidden: list[Project]) -> None:
-        self._hidden_note.setVisible(not hidden)
-        self.hidden.setVisible(bool(hidden))
-        self._restore.setVisible(bool(hidden))
-        self.hidden.clear()
-        for project in hidden:
-            item = QListWidgetItem(f"{project.name}   {project.path}")
-            item.setData(PATH_ROLE, project.key)
-            self.hidden.addItem(item)

@@ -42,6 +42,9 @@ class ProjectTable(QAbstractTableModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.projects: list[Project] = []
+        self.restyle()
+
+    def restyle(self) -> None:
         self._dots = {status: theme.dot(colour) for status, colour in theme.STATUS_COLOURS.items()}
 
     def replace(self, projects: list[Project]) -> None:

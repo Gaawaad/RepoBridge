@@ -23,7 +23,6 @@ from ..github import Account, GitHubClient, suggest_name, valid_name
 from ..github.client import Repository
 from ..models import Project
 from ..publishing import Approval, Destination, Preparation, PublishResult, prepare
-from . import theme
 from .assistant import PROBLEM, WAIT, FileTree, TaskDialog, new_page
 from .widgets import button, clear_layout, format_size, label
 
@@ -59,8 +58,7 @@ class PublishDialog(TaskDialog):
                      self._review_page(), self._result_page()):
             self.pages.addWidget(page)
         layout.addWidget(self.pages, 1)
-        self.error = label("", wrap=True)
-        self.error.setStyleSheet(f"color: {theme.LEVEL_COLOURS['error']}")
+        self.error = label("", "error", wrap=True)
         layout.addWidget(self.error)
         buttons = QHBoxLayout()
         self.back_button = button("Back", self._back)
@@ -390,9 +388,8 @@ class PublishDialog(TaskDialog):
         clear_layout(self.summary)
         for row, (name, value) in enumerate((n, v) for n, v in rows if v):
             self.summary.addWidget(label(name, "muted"), row, 0, Qt.AlignmentFlag.AlignTop)
-            text = label(value, wrap=True)
-            if name == "Visibility" and not destination.private:
-                text.setStyleSheet(f"color: {theme.LEVEL_COLOURS['warning']}; font-weight: 600")
+            public = name == "Visibility" and not destination.private
+            text = label(value, "strongWarning" if public else "", wrap=True)
             self.summary.addWidget(text, row, 1)
 
         flagged = [(f.path, f.finding) for f in chosen if f.finding]

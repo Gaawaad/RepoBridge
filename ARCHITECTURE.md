@@ -12,7 +12,7 @@
 
 **Chosen: option A.** Most of RepoBridge is file system walking, manifest parsing and
 driving the Git command line. Python does all three with its standard library, so the
-only runtime dependency is Qt. The cost is a larger installer in version 3.0. Installer
+only runtime dependency is Qt. The cost is a larger installer. Installer
 sizes above are typical figures, not measurements of this app.
 
 ## Modules
@@ -44,6 +44,9 @@ src/repobridge/
   database.py           SQLite schema, migrations, queries
   settings.py           Typed settings stored in the database
   inventory.py          Joins discovery + Git + database; used by the UI
+  autostart.py          Starts RepoBridge at sign-in: registry, LaunchAgent or .desktop file
+  updates.py            Finds, downloads, checks and starts a new installer
+  backup.py             Settings and marks as one JSON file
   paths.py              Per-user data location, suggested folders
   ui/                   PySide6 windows, pages, background workers
 tests/
@@ -137,6 +140,26 @@ their own files. Above 300 MB names and sizes have to do. Files that exist only 
 downloaded for this, and a project with a file that cannot be read never counts as identical. Shared GitHub
 repositories and shared first commits count for whole repositories only, not for parts of one. Results are
 not stored.
+
+## Desktop integration
+
+**One copy.** A lock file next to the inventory admits one RepoBridge. A second one leaves a request and
+ends; the first looks for requests twice a second and comes to the front. On Windows it also holds a named
+mutex, which tells the installer that it is running.
+
+**Tray.** Closing hides the window only if the user turned that on and there is a notification area. Signing
+out of the computer always ends RepoBridge.
+
+**Updates.** Only published releases of the repository count. The installer must come from there, over HTTPS
+and through GitHub's own hosts, and match the size and SHA-256 that GitHub reports. This protects against
+damaged and swapped downloads, but not against someone who controls the repository: the files are not signed.
+RepoBridge starts the installer as its very last step, after everything is saved and closed.
+
+**Installer.** `packaging/installer.iss` installs a folder build, which starts faster than the single .exe.
+It writes to the user's own program folder and registry only.
+
+**Themes.** Colours live in `ui/theme.py` and are read when something is painted. Widgets get object names
+instead of colours, so a new style sheet recolours everything.
 
 ## Rules worth knowing
 

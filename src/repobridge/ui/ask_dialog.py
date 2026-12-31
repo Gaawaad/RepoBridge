@@ -24,7 +24,6 @@ from ..ai.tasks import TASKS, Request, Task, topics
 from ..errors import AppError
 from ..github import Account, GitHubClient
 from ..models import Draft, Project
-from . import theme
 from .assistant import PROBLEM, WAIT, TaskDialog, new_page
 from .widgets import button, label
 
@@ -64,8 +63,7 @@ class AskDialog(TaskDialog):
                      self._result_page()):
             self.pages.addWidget(page)
         layout.addWidget(self.pages, 1)
-        self.error = label("", wrap=True)
-        self.error.setStyleSheet(f"color: {theme.LEVEL_COLOURS['error']}")
+        self.error = label("", "error", wrap=True)
         layout.addWidget(self.error)
         row = QHBoxLayout()
         self.again_button = button("Ask again…", self._prepare)
@@ -90,8 +88,7 @@ class AskDialog(TaskDialog):
 
     def _preview_page(self) -> QWidget:
         page, layout = new_page()
-        self.withheld = label("", wrap=True)
-        self.withheld.setStyleSheet(f"color: {theme.LEVEL_COLOURS['warning']}")
+        self.withheld = label("", "warning", wrap=True)
         layout.addWidget(self.withheld)
         self.preview = QPlainTextEdit(readOnly=True)
         self.preview.setAccessibleName("Text that will be sent")

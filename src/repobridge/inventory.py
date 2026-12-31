@@ -141,7 +141,7 @@ class Inventory:
 
     def register(self, path: str, cancelled: Callable[[], bool] = lambda: False) -> Project:
         """Add one folder by hand, whether or not it has a known marker."""
-        project = self._inspect(path, cancelled)
+        project = self.examine(path, cancelled)
         project.source = "manual"
         with self.db.transaction():
             self.db.upsert(project)
@@ -156,14 +156,14 @@ class Inventory:
         if not os.path.isdir(known.path):
             self.db.set_missing(key)
             return self.db.project(key)
-        project = self._inspect(known.path, cancelled)
+        project = self.examine(known.path, cancelled)
         if project.key != key:
             raise InventoryError("This path now points to a different folder. Run a scan.")
         self.db.upsert(project)
         self.db.set_sync_error(key, "")  # The user looked into it; a new attempt will tell
         return self.db.project(key)
 
-    def _inspect(self, path: str, cancelled: Callable[[], bool]) -> Project:
+    def examine(self, path: str, cancelled: Callable[[], bool]) -> Project:
         if not os.path.isdir(path):
             raise InventoryError(f"This folder does not exist: {path}")
         project = inspect_folder(path, self.settings.scan_options(), cancelled)

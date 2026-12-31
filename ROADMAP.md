@@ -7,7 +7,7 @@
 | 1.2 | Synchronization: change detection, manual and scheduled sync, history, conflicts | Built |
 | 2.0 | AI assistant: Groq, Gemini, NVIDIA, Ollama, with review before use | Built |
 | 2.1 | Collections, favorites, archive, duplicate copies, import, clone, storage, export | Built |
-| 3.0 | Windows installer, tray, startup, themes, updates, settings backup, Linux and macOS | Next |
+| 3.0 | Windows installer, tray, startup, themes, updates, settings backup, Linux and macOS | Built |
 
 ## Version 1.0 acceptance criteria
 
@@ -79,6 +79,19 @@
 6. The storage page splits each project into own files, Git history and generated folders.
 7. The projects shown in the list can be exported as CSV or JSON.
 8. RepoBridge never deletes a project's files.
+
+## Version 3.0 acceptance criteria
+
+1. An installer sets RepoBridge up for the current user without administrator rights, updates an older
+   version, and uninstalls it. The project list is kept in both cases.
+2. The user can choose a dark theme, a light theme, or the one of the system. It changes at once.
+3. Optionally, closing the window keeps RepoBridge in the notification area, and it starts when the user
+   signs in. Both are off by default. RepoBridge runs once at most.
+4. RepoBridge can look for a new version when asked, or daily if the user allows it. An installer only
+   runs after the user agreed and only if its checksum matches.
+5. Settings, favorites, collections, archived and hidden projects can be saved to a file and restored.
+   What is there before a restore is saved first.
+6. The automated tests also pass on Linux and macOS.
 
 ## Rules that apply to every later version
 

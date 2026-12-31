@@ -25,7 +25,7 @@ from .workers import TaskWorker
 
 WAIT, PROBLEM = range(2)  # The first two pages of every such window
 
-COLOURS = {Level.WARN: theme.LEVEL_COLOURS["warning"], Level.BLOCK: theme.LEVEL_COLOURS["error"]}
+LEVELS = {Level.WARN: "warning", Level.BLOCK: "error"}  # Names in theme.LEVEL_COLOURS
 
 
 def new_page() -> tuple[QWidget, QVBoxLayout]:
@@ -153,8 +153,8 @@ class FileTree(QTreeWidget):
             else:
                 wanted = self._decisions.get(entry.path, entry.level is Level.OK)
                 item.setCheckState(0, Qt.CheckState.Checked if wanted else Qt.CheckState.Unchecked)
-            if entry.level in COLOURS:
-                item.setForeground(3, QBrush(QColor(COLOURS[entry.level])))
+            if entry.level in LEVELS:
+                item.setForeground(3, QBrush(QColor(theme.LEVEL_COLOURS[LEVELS[entry.level]])))
             items.append(item)
         self.addTopLevelItems(items)
         self.blockSignals(False)

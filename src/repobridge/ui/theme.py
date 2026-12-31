@@ -13,22 +13,53 @@ from ..models import Status
 
 ASSETS = (Path(__file__).parent / "assets").as_posix()
 
-BACKGROUND, SURFACE, RAISED, BORDER = "#11151a", "#181e25", "#212932", "#2c3641"
-TEXT, MUTED, ACCENT, ACCENT_TEXT = "#e7ebef", "#9aa7b4", "#3dbd9c", "#06231b"
+DARK, LIGHT, SYSTEM = "dark", "light", "system"
 
-STATUS_COLOURS = {
-    Status.LOCAL_ONLY: "#9aa7b4",
-    Status.CONNECTED: "#6aa9f4",
-    Status.CHANGES_PENDING: "#e6b04c",
-    Status.UP_TO_DATE: "#4cc38a",
-    Status.SYNC_FAILED: "#f0766d",
-    Status.OTHER_REMOTE: "#b698ee",
-    Status.CHECK_FAILED: "#f0766d",
-    Status.MISSING: "#f0766d",
+# Every colour of a theme, by the name it has in this module.
+_THEMES = {
+    DARK: {
+        "BACKGROUND": "#11151a", "SURFACE": "#181e25", "RAISED": "#212932", "BORDER": "#2c3641",
+        "TEXT": "#e7ebef", "MUTED": "#9aa7b4", "DISABLED": "#66727f",
+        "ACCENT": "#3dbd9c", "ACCENT_TEXT": "#06231b", "ACCENT_HOVER": "#57cdae",
+        "ACCENT_OFF": "#28574b", "ACCENT_OFF_TEXT": "#8fb3a8",
+        "SELECTED": "#24443c", "STRIPE": "#1b222a", "HANDLE": "#45525f",
+    },
+    LIGHT: {
+        "BACKGROUND": "#f3f5f7", "SURFACE": "#ffffff", "RAISED": "#eceff2", "BORDER": "#d0d7de",
+        "TEXT": "#1a2129", "MUTED": "#55626f", "DISABLED": "#8b96a1",
+        "ACCENT": "#0e775d", "ACCENT_TEXT": "#ffffff", "ACCENT_HOVER": "#0b644e",
+        "ACCENT_OFF": "#a3cbbf", "ACCENT_OFF_TEXT": "#f5faf8",
+        "SELECTED": "#d3ebe3", "STRIPE": "#f8f9fb", "HANDLE": "#aeb8c2",
+    },
 }
-# What takes up space, checked for colour-blind readers on SURFACE
-STORAGE_COLOURS = {"source": "#338ced", "git": "#e76624", "generated": "#00a888"}
-LEVEL_COLOURS = {"info": MUTED, "warning": "#e6b04c", "error": "#f0766d"}
+_GREY, _BLUE, _AMBER, _GREEN, _RED, _VIOLET = range(6)
+_SIGNALS = {DARK: ("#9aa7b4", "#6aa9f4", "#e6b04c", "#4cc38a", "#f0766d", "#b698ee"),
+            LIGHT: ("#66727f", "#1f6fd1", "#96600a", "#16804d", "#c2352b", "#7650c4")}
+# What takes up space, checked for colour-blind readers on SURFACE of each theme
+_STORAGE = {DARK: ("#338ced", "#e76624", "#00a888"), LIGHT: ("#257de0", "#e0601c", "#00946f")}
+
+current = DARK
+BACKGROUND = SURFACE = RAISED = BORDER = TEXT = MUTED = DISABLED = ACCENT = ACCENT_TEXT = ""
+STATUS_COLOURS: dict[Status, str] = {}
+LEVEL_COLOURS: dict[str, str] = {}
+STORAGE_COLOURS: dict[str, str] = {}
+
+
+def use(name: str) -> None:
+    """Set the colours above. Read them when painting, never at import."""
+    global current
+    current = name
+    globals().update(_THEMES[name])
+    signal = _SIGNALS[name]
+    STATUS_COLOURS.update({
+        Status.LOCAL_ONLY: signal[_GREY], Status.CONNECTED: signal[_BLUE], Status.CHANGES_PENDING: signal[_AMBER],
+        Status.UP_TO_DATE: signal[_GREEN], Status.SYNC_FAILED: signal[_RED], Status.OTHER_REMOTE: signal[_VIOLET],
+        Status.CHECK_FAILED: signal[_RED], Status.MISSING: signal[_RED]})
+    LEVEL_COLOURS.update(info=MUTED, warning=signal[_AMBER], error=signal[_RED])
+    STORAGE_COLOURS.update(zip(("source", "git", "generated"), _STORAGE[name], strict=True))
+
+
+use(DARK)
 
 _ICONS = {
     "dashboard": '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" '
@@ -49,7 +80,9 @@ _ICONS = {
     "app": '<path d="M4 8h11l-3-3M20 16H9l3 3"/>',
 }
 
-STYLE = f"""
+def style() -> str:
+    c = _THEMES[current]
+    return f"""
 * {{ font-family: "Segoe UI", "Inter", "Noto Sans", sans-serif; font-size: 13px; color: {TEXT}; }}
 QMainWindow, QDialog, QMessageBox, #page {{ background: {BACKGROUND}; }}
 QToolTip {{ background: {RAISED}; border: 1px solid {BORDER}; padding: 4px; }}
@@ -58,14 +91,22 @@ QToolTip {{ background: {RAISED}; border: 1px solid {BORDER}; padding: 4px; }}
 #title {{ font-size: 22px; font-weight: 600; }}
 #heading {{ font-size: 14px; font-weight: 600; }}
 #muted {{ color: {MUTED}; }}
+#error {{ color: {LEVEL_COLOURS["error"]}; }}
+#warning {{ color: {LEVEL_COLOURS["warning"]}; }}
+#strongWarning {{ color: {LEVEL_COLOURS["warning"]}; font-weight: 600; }}
+#source, #git, #generated {{ border-radius: 3px; }}
+#source {{ background: {STORAGE_COLOURS["source"]}; }}
+#git {{ background: {STORAGE_COLOURS["git"]}; }}
+#generated {{ background: {STORAGE_COLOURS["generated"]}; }}
 #card {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 8px; }}
 QPushButton {{ background: {RAISED}; border: 1px solid {BORDER}; border-radius: 6px; padding: 7px 14px; }}
 QPushButton:hover {{ border-color: {MUTED}; }}
 QPushButton:focus {{ border-color: {ACCENT}; }}
-QPushButton:disabled {{ color: #66727f; background: {SURFACE}; }}
+QPushButton:disabled {{ color: {DISABLED}; background: {SURFACE}; }}
 QPushButton#primary {{ background: {ACCENT}; border-color: {ACCENT}; color: {ACCENT_TEXT}; font-weight: 600; }}
-QPushButton#primary:hover {{ background: #57cdae; }}
-QPushButton#primary:disabled {{ background: #28574b; border-color: #28574b; color: #8fb3a8; }}
+QPushButton#primary:hover {{ background: {c["ACCENT_HOVER"]}; }}
+QPushButton#primary:disabled {{ background: {c["ACCENT_OFF"]}; border-color: {c["ACCENT_OFF"]};
+    color: {c["ACCENT_OFF_TEXT"]}; }}
 QPushButton#nav {{ background: transparent; border: 1px solid transparent; text-align: left; padding: 9px 12px;
     color: {MUTED}; }}
 QPushButton#nav:hover {{ background: {RAISED}; color: {TEXT}; }}
@@ -78,20 +119,20 @@ QLineEdit, QComboBox, QPlainTextEdit {{ background: {SURFACE}; border: 1px solid
     padding: 7px 10px; selection-background-color: {ACCENT}; selection-color: {ACCENT_TEXT}; }}
 QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {{ border-color: {ACCENT}; }}
 QComboBox::drop-down {{ border: 0; width: 22px; }}
-QComboBox::down-arrow {{ image: url("{ASSETS}/chevron.svg"); width: 14px; height: 14px; }}
+QComboBox::down-arrow {{ image: url("{ASSETS}/chevron-{current}.svg"); width: 14px; height: 14px; }}
 QCheckBox::indicator, QListWidget::indicator, QTreeWidget::indicator {{
     width: 15px; height: 15px; border: 1px solid {MUTED};
     border-radius: 4px; background: {BACKGROUND}; }}
 QCheckBox::indicator:checked, QListWidget::indicator:checked, QTreeWidget::indicator:checked {{
     background: {ACCENT}; border-color: {ACCENT};
-    image: url("{ASSETS}/check.svg"); }}
+    image: url("{ASSETS}/check-{current}.svg"); }}
 QRadioButton::indicator {{ width: 14px; height: 14px; border: 1px solid {MUTED}; border-radius: 8px;
     background: {BACKGROUND}; }}
 QRadioButton::indicator:checked {{ border-color: {ACCENT}; background: qradialgradient(cx: 0.5, cy: 0.5,
     radius: 0.5, fx: 0.5, fy: 0.5, stop: 0 {ACCENT}, stop: 0.5 {ACCENT}, stop: 0.6 {BACKGROUND},
     stop: 1 {BACKGROUND}); }}
 QRadioButton:disabled, QCheckBox:disabled, QLabel:disabled, QLineEdit:disabled, QComboBox:disabled {{
-    color: #66727f; }}
+    color: {DISABLED}; }}
 QTabWidget::pane {{ border: 0; }}
 QTabBar::tab {{ background: transparent; color: {MUTED}; padding: 8px 14px; border: 0;
     border-bottom: 2px solid transparent; }}
@@ -102,16 +143,16 @@ QComboBox QAbstractItemView {{ background: {RAISED}; border: 1px solid {BORDER};
     selection-background-color: {BORDER}; }}
 QTableView, QListWidget, QTreeWidget {{
     background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 8px; outline: 0;
-    alternate-background-color: #1b222a; gridline-color: transparent; }}
+    alternate-background-color: {c["STRIPE"]}; gridline-color: transparent; }}
 QTableView::item, QListWidget::item, QTreeWidget::item {{ padding: 6px 8px; border: 0; }}
 QTableView::item:selected, QListWidget::item:selected, QTreeWidget::item:selected {{
-    background: #24443c; color: {TEXT}; }}
+    background: {c["SELECTED"]}; color: {TEXT}; }}
 QMenu {{ background: {RAISED}; border: 1px solid {BORDER}; padding: 4px; }}
 QMenu::item {{ padding: 6px 24px 6px 26px; border-radius: 4px; }}
 QMenu::item:selected {{ background: {BORDER}; }}
 QMenu::separator {{ height: 1px; background: {BORDER}; margin: 4px 6px; }}
 QMenu::indicator {{ width: 14px; height: 14px; left: 6px; }}
-QPushButton::menu-indicator {{ image: url("{ASSETS}/chevron.svg"); width: 14px; height: 14px;
+QPushButton::menu-indicator {{ image: url("{ASSETS}/chevron-{current}.svg"); width: 14px; height: 14px;
     subcontrol-position: right center; right: 8px; }}
 QHeaderView::section {{ background: {SURFACE}; color: {MUTED}; border: 0; border-bottom: 1px solid {BORDER};
     padding: 8px; font-weight: 600; }}
@@ -122,15 +163,15 @@ QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border:
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
 QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 0; }}
 QScrollBar::handle {{ background: {BORDER}; border-radius: 5px; min-height: 28px; min-width: 28px; }}
-QScrollBar::handle:hover {{ background: #45525f; }}
+QScrollBar::handle:hover {{ background: {c["HANDLE"]}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QSplitter::handle {{ background: transparent; }}
 """
 
 
-def icon(name: str, colour: str = MUTED, size: int = 20) -> QIcon:
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{colour}" '
+def icon(name: str, colour: str = "", size: int = 20) -> QIcon:
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{colour or MUTED}" '
            f'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{_ICONS[name]}</svg>')
     pixmap = QPixmap(size * 2, size * 2)
     pixmap.fill(Qt.GlobalColor.transparent)
@@ -152,8 +193,21 @@ def dot(colour: str) -> QIcon:
     return QIcon(pixmap)
 
 
-def apply(app: QApplication) -> None:
-    app.setStyle("Fusion")
+def _wanted(app: QApplication, choice: str) -> str:
+    if choice in (DARK, LIGHT):
+        return choice
+    return LIGHT if app.styleHints().colorScheme() == Qt.ColorScheme.Light else DARK
+
+
+def apply(app: QApplication, choice: str = DARK) -> None:
+    """Colour the whole application. ``choice`` may be SYSTEM."""
+    hints = app.styleHints()
+    if hasattr(hints, "setColorScheme"):  # Qt 6.8. Also colours the title bar and file dialogs.
+        hints.setColorScheme({DARK: Qt.ColorScheme.Dark, LIGHT: Qt.ColorScheme.Light}.get(
+            choice, Qt.ColorScheme.Unknown))
+    use(_wanted(app, choice))
+    if app.style().name() != "fusion":
+        app.setStyle("Fusion")
     palette = QPalette()
     for role, colour in (
         (QPalette.ColorRole.Window, BACKGROUND), (QPalette.ColorRole.Base, SURFACE),
@@ -164,5 +218,5 @@ def apply(app: QApplication) -> None:
     ):
         palette.setColor(role, QColor(colour))
     app.setPalette(palette)
-    app.setStyleSheet(STYLE)
+    app.setStyleSheet(style())
     app.setWindowIcon(icon("app", ACCENT, 64))

@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.0.0 - Desktop release
+
+- Windows installer, without administrator rights. The single .exe is still available.
+- Light theme, dark theme, or the same as the system. The title bar follows.
+- Optional: keep running in the notification area, and start when you sign in to the computer.
+- Checks for updates when you ask, or once a day if you turn that on, and installs them after you agree.
+- Saves settings, favorites and collections to a file, and restores them.
+- Starting RepoBridge a second time shows the window that is already open.
+- Tested on macOS as well as Windows and Linux.
+- Fixed: Discover Projects kept showing the message of an action that had ended.
+
 ## 2.1.0 - Advanced management
 
 - Favorites, archive and collections. A new selector in All Projects shows one group at a time.

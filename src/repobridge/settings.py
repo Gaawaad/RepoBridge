@@ -71,6 +71,40 @@ class Settings:
         self._db.set_setting("ollama_address", address)
 
     @property
+    def theme(self) -> str:
+        """"dark", "light" or "system"."""
+        return self._db.get_setting("theme", "dark")
+
+    @theme.setter
+    def theme(self, name: str) -> None:
+        self._db.set_setting("theme", name)
+
+    @property
+    def tray(self) -> bool:
+        """Whether closing the window leaves RepoBridge running in the notification area."""
+        return self._db.get_setting("tray", False)
+
+    @tray.setter
+    def tray(self, value: bool) -> None:
+        self._db.set_setting("tray", bool(value))
+
+    @property
+    def daily_update_check(self) -> bool:
+        return self._db.get_setting("daily_update_check", False)
+
+    @daily_update_check.setter
+    def daily_update_check(self, value: bool) -> None:
+        self._db.set_setting("daily_update_check", bool(value))
+
+    @property
+    def last_update_check(self) -> float:
+        return self._db.get_setting("last_update_check", 0.0)
+
+    @last_update_check.setter
+    def last_update_check(self, timestamp: float) -> None:
+        self._db.set_setting("last_update_check", timestamp)
+
+    @property
     def excludes(self) -> list[str]:
         return self._db.get_setting("excludes", list(DEFAULT_EXCLUDES))
 
