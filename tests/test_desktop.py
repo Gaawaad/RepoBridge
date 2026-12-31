@@ -145,7 +145,7 @@ def test_startup_entry(open_window, monkeypatch):  # noqa: F811
     assert not autostart.enabled() and not window.settings.autostart.isChecked()
     window.settings.autostart.click()
     assert autostart.enabled() and window.settings.autostart.isChecked()
-    monkeypatch.setattr(sys, "executable", os.path.join(os.path.dirname(sys.executable), "other"))
+    monkeypatch.setattr(sys, "executable", os.path.join(os.path.dirname(sys.executable), "elsewhere", "python"))
     assert not autostart.enabled()  # It would start another copy
     monkeypatch.undo()
     monkeypatch.setattr(autostart, "NAME", "RepoBridgeTest")

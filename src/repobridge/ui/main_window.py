@@ -674,10 +674,12 @@ class MainWindow(QMainWindow):
         self._restyle()
 
     def _on_system_colours(self, _scheme) -> None:
-        if self.inventory.settings.theme == theme.SYSTEM:
+        if not self._leaving and self.inventory.settings.theme == theme.SYSTEM:
             QTimer.singleShot(0, self._restyle)  # Not from within the change itself
 
     def _restyle(self) -> None:
+        if self._leaving:
+            return
         theme.apply(QApplication.instance(), self.inventory.settings.theme)
         self._draw_icons()
         self.projects.model.restyle()
@@ -879,6 +881,7 @@ class MainWindow(QMainWindow):
             return
         self.timer.stop()
         self.tray.hide()
+        self._leaving = True  # Nothing may use the database from here on
         for worker in filter(None, (self.worker, self.background, self.reader, self.update_check)):
             worker.completed.disconnect()
             worker.failed.disconnect()
